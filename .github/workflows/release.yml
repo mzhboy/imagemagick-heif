@@ -2,466 +2,171 @@ name: Build and release ImageMagick with HEIF encoding
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  pull_request:
+    branches: [main]
   schedule:
     - cron: '17 5 * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: imagemagick-release
+  group: imagemagick-release-${{ github.event.pull_request.number || 'main' }}
   cancel-in-progress: false
 
 jobs:
-  prepare-release:
-    runs-on: ubuntu-22.04
+  prepare:
+    runs-on: ubuntu-24.04
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      version: ${{ steps.release.outputs.version }}
+      build: ${{ steps.upstream.outputs.build }}
+      version: ${{ steps.upstream.outputs.version }}
+      tag: ${{ steps.upstream.outputs.tag }}
+      source_url: ${{ steps.upstream.outputs.source_url }}
+      source_sha256: ${{ steps.upstream.outputs.source_sha256 }}
     steps:
-      - id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y jq libx265-dev pkg-config
-          release_json="$(gh api repos/ImageMagick/ImageMagick/releases/latest)"
-          version="$(jq -r '.tag_name' <<<"$release_json")"
-          published_at="$(jq -r '.published_at' <<<"$release_json")"
-          x265_version="$(pkg-config --modversion x265)"
-          timestamp="$(date -u -d "$published_at" '+%Y%m%dT%H%M%SZ')"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=${version}_heif+x265-${x265_version}_${timestamp}_${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-
-  build-linux-release-x86_64:
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Get latest upstream release
+      - uses: actions/checkout@v4
+      - name: Resolve upstream release and check published assets
         id: upstream
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libx265-dev pkg-config jq
-          release_json="$(gh api repos/ImageMagick/ImageMagick/releases/latest)"
-          version="$(jq -r '.tag_name' <<<"$release_json")"
-          published_at="$(jq -r '.published_at' <<<"$release_json")"
-          if [[ -z "$version" || "$version" == "null" || -z "$published_at" || "$published_at" == "null" ]]; then
-            echo 'Could not determine the latest ImageMagick release' >&2
-            exit 1
-          fi
-          x265_version="$(pkg-config --modversion x265 2>/dev/null || true)"
-          if [[ -z "$x265_version" ]]; then
-            echo 'Could not determine the x265 version' >&2
-            exit 1
-          fi
-          release_timestamp="$(date -u -d "$published_at" '+%Y%m%dT%H%M%SZ')"
-          release_tag="${version}_heif+x265-${x265_version}_${release_timestamp}_${GITHUB_SHA::7}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
-          echo "x265_version=$x265_version" >> "$GITHUB_OUTPUT"
-          echo "release_timestamp=$release_timestamp" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/release.py prepare
 
-      - name: Check whether this commit is already published
-        id: existing
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
-          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
-        run: |
-          expected_asset="ImageMagick-${IMAGEMAGICK_VERSION}-Q8-static-cli-linux-x86_64-glibc.tar.gz"
-          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' 2>/dev/null \
-            | grep -Fx "$expected_asset" >/dev/null; then
-            echo 'published=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'published=false' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install build dependencies
-        if: steps.existing.outputs.published != 'true'
+  build-linux:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { architecture: x86_64, libc: glibc, runner: ubuntu-22.04 }
+          - { architecture: arm64, libc: glibc, runner: ubuntu-24.04-arm }
+          - { architecture: x86_64, libc: musl, runner: ubuntu-24.04 }
+          - { architecture: arm64, libc: musl, runner: ubuntu-24.04-arm }
+    env:
+      IMAGEMAGICK_VERSION: ${{ needs.prepare.outputs.version }}
+      IMAGEMAGICK_SOURCE_URL: ${{ needs.prepare.outputs.source_url }}
+      IMAGEMAGICK_SOURCE_SHA256: ${{ needs.prepare.outputs.source_sha256 }}
+      TARGET_PLATFORM: linux
+      TARGET_ARCH: ${{ matrix.target.architecture }}
+      TARGET_LIBC: ${{ matrix.target.libc }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install glibc build tools
+        if: matrix.target.libc == 'glibc'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            build-essential \
-            ca-certificates \
-            file \
-            libheif-dev \
-            libjpeg-dev \
-            libpng-dev \
-            libtiff-dev \
-            libwebp-dev \
-            pkg-config \
-            xz-utils \
-            zlib1g-dev
-
-      - name: Download ImageMagick source
-        if: steps.existing.outputs.published != 'true'
-        env:
-          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+            build-essential autoconf automake libtool cmake ninja-build \
+            pkg-config python3 curl ca-certificates xz-utils file binutils patchelf
+      - name: Build glibc runtime packages
+        if: matrix.target.libc == 'glibc'
+        run: bash scripts/build.sh
+      - name: Build musl runtime packages
+        if: matrix.target.libc == 'musl'
         run: |
-          curl --fail --location --retry 3 \
-            "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${IMAGEMAGICK_VERSION}.tar.gz" \
-            --output imagemagick-source.tar.gz
-          mkdir source
-          tar -xzf imagemagick-source.tar.gz --strip-components=1 -C source
-          rm imagemagick-source.tar.gz
-
-      - name: Build static CLI and shared runtime packages
-        if: steps.existing.outputs.published != 'true'
+          docker run --rm \
+            --volume "$PWD:/workspace" --workdir /workspace \
+            --env IMAGEMAGICK_VERSION --env IMAGEMAGICK_SOURCE_URL \
+            --env IMAGEMAGICK_SOURCE_SHA256 --env TARGET_PLATFORM \
+            --env TARGET_ARCH --env TARGET_LIBC \
+            alpine:3.23 sh -ec '
+              apk add --no-cache bash build-base autoconf automake libtool \
+                cmake ninja pkgconf python3 curl ca-certificates xz file \
+                binutils patchelf linux-headers
+              exec bash scripts/build.sh
+            '
+      - name: Check extracted packages in a clean runtime container
         env:
-          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+          RUNTIME_IMAGE: ${{ matrix.target.libc == 'musl' && 'alpine:3.23' || matrix.target.architecture == 'arm64' && 'ubuntu:24.04' || 'ubuntu:22.04' }}
         run: |
-          set -euo pipefail
-          mkdir -p dist
-
-          strip_elf_files() {
-            local root="$1"
-            while IFS= read -r -d '' file; do
-              if file -b "$file" | grep 'ELF' >/dev/null; then
-                strip --strip-unneeded "$file"
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /tmp \
+            --env TARGET_PLATFORM --env TARGET_ARCH --env TARGET_LIBC \
+            "$RUNTIME_IMAGE" sh -ec '
+              if command -v apk >/dev/null; then
+                apk add --no-cache python3
+              else
+                apt-get update
+                apt-get install --no-install-recommends -y python3
               fi
-            done < <(find "$root" -type f -print0)
-          }
-
-          verify_heif() {
-            local magick="$1"
-            local config_dir="$2"
-            local module_dir="${3:-}"
-            local runtime_path="${4:-}"
-            local output_dir="$5"
-            local -a environment=(env "MAGICK_CONFIGURE_PATH=$config_dir")
-            if [[ -n "$module_dir" ]]; then
-              environment+=("MAGICK_CODER_MODULE_PATH=$module_dir")
-            fi
-            if [[ -n "$runtime_path" ]]; then
-              environment+=("LD_LIBRARY_PATH=$runtime_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
-            fi
-            "${environment[@]}" "$magick" -version
-            "${environment[@]}" "$magick" -list format | grep -iE 'HEIC|HEIF' >/dev/null
-            "${environment[@]}" "$magick" -size 2x2 xc:red "$output_dir/heif-encoding-check.heic"
-            test -s "$output_dir/heif-encoding-check.heic"
-            rm "$output_dir/heif-encoding-check.heic"
-          }
-
-          for variant in Q8 Q16 Q16-HDRI; do
-            case "$variant" in
-              Q8)
-                quantum_depth=8
-                hdri=no
-                ;;
-              Q16)
-                quantum_depth=16
-                hdri=no
-                ;;
-              Q16-HDRI)
-                quantum_depth=16
-                hdri=yes
-                ;;
-            esac
-
-            build_dir="build-$variant-shared"
-            install_dir="$PWD/package-$variant-shared"
-            mkdir "$build_dir"
-            (
-              cd "$build_dir"
-              ../source/configure \
-                --prefix=/usr \
-                --with-quantum-depth="$quantum_depth" \
-                --enable-hdri="$hdri" \
-                --with-heic=yes \
-                --with-modules \
-                --disable-openmp
-              make -j2
-              make DESTDIR="$install_dir" install
-            )
-
-            magick="$install_dir/usr/bin/magick"
-            coder_module_dir="$(find "$install_dir/usr/lib" -type d -path '*/modules-*/coders' -print -quit)"
-            config_dir="$install_dir/usr/etc/ImageMagick-7"
-            test -x "$magick"
-            test -d "$coder_module_dir"
-            test -d "$config_dir"
-            license_file="$install_dir/usr/share/doc/ImageMagick-7/LICENSE.md"
-            cp "$license_file" "$install_dir/ImageMagick-LICENSE.md"
-            rm -rf "$install_dir/usr/include" \
-              "$install_dir/usr/lib/pkgconfig" \
-              "$install_dir/usr/share/doc" \
-              "$install_dir/usr/share/man"
-            # ImageMagick uses libtool metadata to discover and load runtime modules.
-            find "$install_dir/usr/lib" -type f \( -name '*.a' -o \( -name '*.la' \
-              ! -path '*/modules-*/coders/*' ! -path '*/modules-*/filters/*' \) \) -delete
-            rm -f "$install_dir/usr/bin/Magick++-config" \
-              "$install_dir/usr/bin/MagickCore-config" \
-              "$install_dir/usr/bin/MagickWand-config"
-            strip_elf_files "$install_dir/usr"
-            runtime_lib_dirs="$(find "$install_dir/usr/lib" -type d -print | paste -sd: -)"
-            verify_heif "$magick" "$config_dir" "$coder_module_dir" "$runtime_lib_dirs" "$install_dir"
-            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-shared-runtime-linux-x86_64-glibc.tar.gz"
-            tar -C "$install_dir" -czf "dist/$archive" .
-            (cd dist && sha256sum "$archive" > "$archive.sha256")
-            rm -rf "$install_dir" "$build_dir"
-
-            static_build_dir="build-$variant-static"
-            static_install_dir="$PWD/package-$variant-static"
-            mkdir "$static_build_dir"
-            (
-              cd "$static_build_dir"
-              ../source/configure \
-                --prefix=/usr \
-                --with-quantum-depth="$quantum_depth" \
-                --enable-hdri="$hdri" \
-                --with-heic=yes \
-                --disable-shared \
-                --enable-static \
-                --without-modules \
-                --disable-openmp
-              make -j2
-              make DESTDIR="$static_install_dir" install
-            )
-
-            static_magick="$static_install_dir/usr/bin/magick"
-            static_config_dir="$static_install_dir/usr/etc/ImageMagick-7"
-            test -x "$static_magick"
-            test -d "$static_config_dir"
-            static_license_file="$static_install_dir/usr/share/doc/ImageMagick-7/LICENSE.md"
-            cp "$static_license_file" "$static_install_dir/ImageMagick-LICENSE.md"
-            rm -rf "$static_install_dir/usr/include" \
-              "$static_install_dir/usr/share/doc" \
-              "$static_install_dir/usr/share/man" \
-              "$static_install_dir/usr/lib"
-            rm -f "$static_install_dir/usr/bin/Magick++-config" \
-              "$static_install_dir/usr/bin/MagickCore-config" \
-              "$static_install_dir/usr/bin/MagickWand-config"
-            strip_elf_files "$static_install_dir/usr"
-            verify_heif "$static_magick" "$static_config_dir" '' '' "$static_install_dir"
-            if ldd "$static_magick" 2>&1 | grep -E 'libMagick(Core|Wand)-' >/dev/null; then
-              echo 'Static CLI unexpectedly depends on a shared ImageMagick library' >&2
-              exit 1
-            fi
-            static_archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-static-cli-linux-x86_64-glibc.tar.gz"
-            tar -C "$static_install_dir" -czf "dist/$static_archive" .
-            (cd dist && sha256sum "$static_archive" > "$static_archive.sha256")
-            rm -rf "$static_install_dir" "$static_build_dir"
-          done
-
-      - name: Upload Linux release artifact bundle
-        uses: actions/upload-artifact@v4
+              python3 /workspace/scripts/verify.py /workspace/dist
+            '
+      - uses: actions/upload-artifact@v4
         with:
-          name: imagemagick-linux-x86_64-glibc-release
-          path: dist/*
+          name: runtime-linux-${{ matrix.target.architecture }}-${{ matrix.target.libc }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
           if-no-files-found: error
-
-  build-linux-glibc:
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: x86_64
-            runner: ubuntu-22.04
-            cflags: ''
-          - architecture: arm64
-            runner: ubuntu-24.04-arm
-            cflags: ''
-          - architecture: x86
-            runner: ubuntu-22.04
-            cflags: '-m32'
-    steps:
-      - name: Build Linux glibc CI artifact
-        env:
-          ARCHITECTURE: ${{ matrix.architecture }}
-          CFLAGS_EXTRA: ${{ matrix.cflags }}
-        run: |
-          set -euo pipefail
-          if [[ "$ARCHITECTURE" == x86 ]]; then
-            sudo dpkg --add-architecture i386
-          fi
-          sudo apt-get update
-          packages=(build-essential ca-certificates curl file jq libheif-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev pkg-config tar)
-          if [[ "$ARCHITECTURE" == x86 ]]; then
-            packages+=(gcc-multilib g++-multilib libc6-dev:i386 libheif-dev:i386 libjpeg-dev:i386 libpng-dev:i386 libtiff-dev:i386 libwebp-dev:i386 zlib1g-dev:i386)
-          elif [[ "$ARCHITECTURE" == arm64 ]]; then
-            packages+=(libheif-plugin-x265)
-          fi
-          sudo apt-get install --no-install-recommends -y "${packages[@]}"
-          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
-          test -n "$version"
-          curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
-          mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
-          mkdir build && cd build
-          if [[ "$ARCHITECTURE" == x86 ]]; then
-            export PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
-          fi
-          export CFLAGS="${CFLAGS_EXTRA:-}"
-          export CXXFLAGS="${CFLAGS_EXTRA:-}"
-          export LDFLAGS="${CFLAGS_EXTRA:-}"
-          ../source/configure --prefix=/usr --with-quantum-depth=8 --enable-hdri=no --with-heic=yes --disable-openmp
-          make -j2
-          make DESTDIR="$PWD/package" install
-          magick="$(pwd)/package/usr/bin/magick"
-          config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
-          runtime_lib_dirs="$(find "$(pwd)/package/usr/lib" -type d -print | paste -sd: -)"
-          export LD_LIBRARY_PATH="$runtime_lib_dirs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
-          test -s check.heic
-          strip "$magick" || true
-          tar -C package -czf "ImageMagick-${version}-Q8-ci-linux-${ARCHITECTURE}-glibc.tar.gz" .
-
-      - name: Upload Linux glibc artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: imagemagick-linux-${{ matrix.architecture }}-glibc
-          path: build/ImageMagick-*-ci-linux-${{ matrix.architecture }}-glibc.tar.gz
-          if-no-files-found: error
-
-  build-linux-musl:
-    runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: x86_64
-            runner: ubuntu-22.04
-            image: alpine:3.22
-          - architecture: x86
-            runner: ubuntu-22.04
-            image: i386/alpine:3.22
-          - architecture: arm64
-            runner: ubuntu-24.04-arm
-            image: arm64v8/alpine:3.22
-    steps:
-      - name: Build Linux musl CI artifact
-        env:
-          ARCHITECTURE: ${{ matrix.architecture }}
-        run: |
-          set -euo pipefail
-          apk add --no-cache build-base ca-certificates curl file jq libheif-dev libjpeg-turbo-dev libpng-dev tiff-dev libwebp-dev pkgconf tar
-          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
-          test -n "$version"
-          curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
-          mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
-          mkdir build && cd build
-          ../source/configure --prefix=/usr --with-quantum-depth=8 --enable-hdri=no --with-heic=yes --disable-openmp
-          make -j2
-          make DESTDIR="$PWD/package" install
-          magick="$(pwd)/package/usr/bin/magick"
-          config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
-          runtime_lib_dirs="$(find "$(pwd)/package/usr/lib" -type d -print | paste -sd: -)"
-          export LD_LIBRARY_PATH="$runtime_lib_dirs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
-          test -s check.heic
-          strip "$magick" || true
-          tar -C package -czf "ImageMagick-${version}-Q8-ci-linux-${ARCHITECTURE}-musl.tar.gz" .
-
-      - name: Upload Linux musl artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: imagemagick-linux-${{ matrix.architecture }}-musl
-          path: build/ImageMagick-*-ci-linux-${{ matrix.architecture }}-musl.tar.gz
-          if-no-files-found: error
+          compression-level: 0
 
   build-windows:
-    runs-on: ${{ matrix.runner }}
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        include:
+        target:
           - architecture: x86_64
             runner: windows-2022
             msystem: UCRT64
-            packages: mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-libheif mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libtiff mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+            package_prefix: mingw-w64-ucrt-x86_64
           - architecture: arm64
             runner: windows-11-arm
             msystem: CLANGARM64
-            packages: mingw-w64-clang-aarch64-toolchain mingw-w64-clang-aarch64-libheif mingw-w64-clang-aarch64-libjpeg-turbo mingw-w64-clang-aarch64-libpng mingw-w64-clang-aarch64-libtiff mingw-w64-clang-aarch64-libwebp mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-zlib
+            package_prefix: mingw-w64-clang-aarch64
     steps:
-      - name: Set up MSYS2
-        uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
         with:
-          msystem: ${{ matrix.msystem }}
+          msystem: ${{ matrix.target.msystem }}
           update: true
-          install: base-devel git curl jq tar
-
-      - name: Build Windows CI artifact
+          install: >-
+            base-devel autoconf automake libtool curl tar xz git
+            ${{ matrix.target.package_prefix }}-toolchain
+            ${{ matrix.target.package_prefix }}-cmake
+            ${{ matrix.target.package_prefix }}-ninja
+            ${{ matrix.target.package_prefix }}-pkgconf
+            ${{ matrix.target.package_prefix }}-python
+      - name: Build and verify Windows runtime packages
         shell: msys2 {0}
         env:
-          ARCHITECTURE: ${{ matrix.architecture }}
-          MINGW_PACKAGES: ${{ matrix.packages }}
-        run: |
-          set -euo pipefail
-          pacman -S --needed --noconfirm $MINGW_PACKAGES
-          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
-          test -n "$version"
-          curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
-          mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
-          mkdir build && cd build
-          ../source/configure --prefix=/usr --with-quantum-depth=8 --enable-hdri=no --with-heic=yes --disable-shared --enable-static --without-modules --disable-openmp
-          make -j2
-          make DESTDIR="$PWD/package" install
-          magick="$(pwd)/package/usr/bin/magick.exe"
-          config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
-          test -s check.heic
-          rm check.heic
-          strip "$magick"
-
-          mkdir -p package/portable-config
-          find "$config_dir" -maxdepth 1 -type f -name '*.xml' -exec cp {} package/portable-config/ \;
-          icc_file="$(find package -type f -iname '*.icc' -print -quit || true)"
-          test -n "$icc_file"
-          cp "$icc_file" package/sRGB.icc
-          cp source/LICENSE package/LICENSE.txt
-          if [[ -f source/NOTICE ]]; then
-            cp source/NOTICE package/NOTICE.txt
-          fi
-          mv "$magick" package/magick.exe
-          MAGICK_CONFIGURE_PATH="$(pwd)/package/portable-config" package/magick.exe -version
-          MAGICK_CONFIGURE_PATH="$(pwd)/package/portable-config" package/magick.exe -list format | grep -iE 'HEIC|HEIF'
-          rm -rf package/usr package/portable-config
-          tar -czf "ImageMagick-${version}-Q8-ci-windows-${ARCHITECTURE}.tar.gz" -C package .
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+          IMAGEMAGICK_VERSION: ${{ needs.prepare.outputs.version }}
+          IMAGEMAGICK_SOURCE_URL: ${{ needs.prepare.outputs.source_url }}
+          IMAGEMAGICK_SOURCE_SHA256: ${{ needs.prepare.outputs.source_sha256 }}
+          TARGET_PLATFORM: windows
+          TARGET_ARCH: ${{ matrix.target.architecture }}
+        run: bash scripts/build.sh
+      - uses: actions/upload-artifact@v4
         with:
-          name: imagemagick-windows-${{ matrix.architecture }}
-          path: build/ImageMagick-*-ci-windows-${{ matrix.architecture }}.tar.gz
+          name: runtime-windows-${{ matrix.target.architecture }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
           if-no-files-found: error
+          compression-level: 0
 
-  publish-release:
-    needs:
-      - prepare-release
-      - build-linux-release-x86_64
-      - build-linux-glibc
-      - build-linux-musl
-      - build-windows
-    if: ${{ !cancelled() && needs.build-linux-release-x86_64.result == 'success' && needs.build-linux-glibc.result == 'success' && needs.build-linux-musl.result == 'success' && needs.build-windows.result == 'success' }}
-    runs-on: ubuntu-22.04
+  publish:
+    needs: [prepare, build-linux, build-windows]
+    if: github.event_name != 'pull_request' && needs.prepare.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
+          pattern: runtime-*
           path: dist
           merge-multiple: true
-      - name: Publish unified GitHub release
+      - name: Validate complete asset set and publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
-          IMAGEMAGICK_VERSION: ${{ needs.prepare-release.outputs.version }}
-        run: |
-          set -euo pipefail
-          test -n "$(find dist -type f -print -quit)"
-          gh release create "$RELEASE_TAG" dist/* \
-            --title "ImageMagick ${IMAGEMAGICK_VERSION} with HEIF support" \
-            --notes "Runtime artifacts for Linux glibc, Linux musl, and Windows architectures."
+          IMAGEMAGICK_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: python3 scripts/release.py publish
