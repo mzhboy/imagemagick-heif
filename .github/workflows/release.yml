@@ -148,7 +148,7 @@ jobs:
 
             archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-linux-x86_64-glibc.tar.gz"
             tar -C "$install_dir" -czf "dist/$archive" .
-            sha256sum "dist/$archive" > "dist/$archive.sha256"
+            (cd dist && sha256sum "$archive" > "$archive.sha256")
             rm -rf "$install_dir" "$build_dir"
           done
 
