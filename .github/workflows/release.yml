@@ -119,7 +119,12 @@ jobs:
               "LD_LIBRARY_PATH=$install_dir/usr/lib/x86_64-linux-gnu:$install_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             )
             "${magick_environment[@]}" "$magick" -version
-            "${magick_environment[@]}" "$magick" -list format | grep -E '^ *HEIC\*? ' >/dev/null
+            heif_formats="$("${magick_environment[@]}" "$magick" -list format | grep -iE 'HEIC|HEIF' || true)"
+            if [[ -z "$heif_formats" ]]; then
+              echo 'ImageMagick did not list a HEIC or HEIF format' >&2
+              exit 1
+            fi
+            printf '%s\n' "$heif_formats"
             "${magick_environment[@]}" "$magick" -size 2x2 xc:red "$install_dir/heif-encoding-check.heic"
             test -s "$install_dir/heif-encoding-check.heic"
             rm "$install_dir/heif-encoding-check.heic"
