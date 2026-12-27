@@ -154,7 +154,10 @@ def package(install, sources, distribution, variant, kind, runtime_prefix):
             shutil.copy2(item, configuration)
         if not (configuration / "policy.xml").is_file():
             raise ValueError("ImageMagick runtime configuration is missing")
+        configure_xml, = install.rglob("configure.xml")
+        shutil.copy2(configure_xml, configuration)
         shutil.copytree(install / "share/ImageMagick-7", root / "share/ImageMagick-7")
+        shutil.copy2(sources / "imagemagick/config/sRGB.icm", root / "sRGB.icc")
         if kind == "shared-runtime":
             library = binary if platform == "windows" else root / "lib"
             library.mkdir(exist_ok=True)

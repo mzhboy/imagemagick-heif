@@ -27,6 +27,8 @@ jobs:
       source_sha256: ${{ steps.upstream.outputs.source_sha256 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - name: Resolve upstream release and check published assets
         id: upstream
         env:
@@ -55,6 +57,8 @@ jobs:
       TARGET_LIBC: ${{ matrix.target.libc }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - name: Install glibc build tools
         if: matrix.target.libc == 'glibc'
         run: |
@@ -122,6 +126,8 @@ jobs:
             package_prefix: mingw-w64-clang-aarch64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.target.msystem }}
@@ -159,6 +165,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - uses: actions/download-artifact@v4
         with:
           pattern: runtime-*

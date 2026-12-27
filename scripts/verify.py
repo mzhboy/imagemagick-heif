@@ -84,6 +84,8 @@ def verify_archive(archive):
                     raise ValueError(f"Development file in runtime package {member.name}")
             package.extractall(temporary)
         root, = Path(temporary).iterdir()
+        if not (root / "sRGB.icc").is_file():
+            raise ValueError("Packaged sRGB profile is missing")
         windows = os.name == "nt"
         program = root / "bin" / ("magick.exe" if windows else "magick")
         environment = {
