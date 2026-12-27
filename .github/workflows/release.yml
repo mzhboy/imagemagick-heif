@@ -407,9 +407,22 @@ jobs:
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
           test -s check.heic
+          rm check.heic
           strip "$magick"
-          cp package/usr/share/doc/ImageMagick-7/LICENSE.md package/ImageMagick-LICENSE.md
-          rm -rf package/usr/include package/usr/lib package/usr/share/doc package/usr/share/man
+
+          mkdir -p package/portable-config
+          find "$config_dir" -maxdepth 1 -type f -name '*.xml' -exec cp {} package/portable-config/ \\;
+          icc_file="$(find package -type f -iname '*.icc' -print -quit || true)"
+          test -n "$icc_file"
+          cp "$icc_file" package/sRGB.icc
+          cp source/LICENSE package/LICENSE.txt
+          if [[ -f source/NOTICE ]]; then
+            cp source/NOTICE package/NOTICE.txt
+          fi
+          mv "$magick" package/magick.exe
+          MAGICK_CONFIGURE_PATH="$(pwd)/package/portable-config" package/magick.exe -version
+          MAGICK_CONFIGURE_PATH="$(pwd)/package/portable-config" package/magick.exe -list format | grep -iE 'HEIC|HEIF'
+          rm -rf package/usr package/portable-config
           tar -czf "ImageMagick-${version}-Q8-ci-windows-${ARCHITECTURE}.tar.gz" -C package .
 
       - name: Upload Windows artifact

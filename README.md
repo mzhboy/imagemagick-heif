@@ -28,7 +28,7 @@ The binaries were built on Ubuntu 22.04 and require glibc and the external runti
 sudo apt-get install libheif1 libde265-0 libx265-199 libjpeg-turbo8 libpng16-16 libtiff6 libwebp7 zlib1g
 ```
 
-The exact package names can differ across distributions. Use the distribution's packages providing the corresponding shared libraries and ensure that glibc is compatible with Ubuntu 22.04.
+ Windows packages use a portable root layout with `magick.exe`, XML configuration, `sRGB.icc`, and license files. The exact package names can differ across distributions. Use the distribution's packages providing the corresponding shared libraries and ensure that glibc is compatible with Ubuntu 22.04.
 
 To use the shared runtime from a non-system location, point the dynamic linker and ImageMagick at the extracted directories:
 

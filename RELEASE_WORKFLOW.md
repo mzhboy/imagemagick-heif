@@ -35,4 +35,6 @@ ImageMagick-7.1.2-39-Q8-ci-linux-arm64-musl.tar.gz
 ImageMagick-7.1.2-39-Q8-ci-windows-arm64.tar.gz
 ```
 
+ Windows packages use a portable root layout with `magick.exe`, XML configuration, `sRGB.icc`, and license files.
+
 The Linux x86_64 glibc release bundle is the source of the official runtime release assets. The other matrix artifacts are uploaded to the same release after all build jobs succeed.
