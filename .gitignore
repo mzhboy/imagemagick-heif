@@ -20,3 +20,6 @@
 # Legacy and generated build files
 /target/
 **/*.rs.bk
+
+# sample images
+/sample/
