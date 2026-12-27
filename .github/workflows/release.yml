@@ -251,72 +251,167 @@ jobs:
               --notes-file release-notes.md
           fi
 
-  build-windows:
-    runs-on: windows-2022
+  build-linux-glibc:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-22.04
+            cflags: ''
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+            cflags: ''
+          - architecture: x86
+            runner: ubuntu-22.04
+            cflags: '-m32'
     steps:
-      - name: Set up MSYS2 UCRT64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            base-devel
-            git
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-libheif
-            mingw-w64-ucrt-x86_64-libjpeg-turbo
-            mingw-w64-ucrt-x86_64-libpng
-            mingw-w64-ucrt-x86_64-libtiff
-            mingw-w64-ucrt-x86_64-libwebp
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-zlib
-
-      - name: Build Windows HEIF CLI
-        shell: msys2 {0}
+      - name: Build Linux glibc CI artifact
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          CFLAGS_EXTRA: ${{ matrix.cflags }}
         run: |
           set -euo pipefail
+          if [[ "$ARCHITECTURE" == x86 ]]; then
+            sudo dpkg --add-architecture i386
+          fi
+          sudo apt-get update
+          packages=(build-essential ca-certificates curl file libheif-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev pkg-config tar)
+          if [[ "$ARCHITECTURE" == x86 ]]; then
+            packages+=(gcc-multilib g++-multilib libc6-dev:i386 libheif-dev:i386 libjpeg-dev:i386 libpng-dev:i386 libtiff-dev:i386 libwebp-dev:i386 zlib1g-dev:i386)
+          fi
+          sudo apt-get install --no-install-recommends -y "${packages[@]}"
           version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
           test -n "$version"
-          curl --fail --location --retry 3 \
-            "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" \
-            --output imagemagick-source.tar.gz
-          mkdir source
-          tar -xzf imagemagick-source.tar.gz --strip-components=1 -C source
-          rm imagemagick-source.tar.gz
-
-          mkdir build
-          cd build
-          ../source/configure \
-            --prefix=/usr \
-            --with-quantum-depth=8 \
-            --enable-hdri=no \
-            --with-heic=yes \
-            --disable-shared \
-            --enable-static \
-            --without-modules \
-            --disable-openmp
-          make -j"$(nproc)"
+          curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
+          mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
+          mkdir build && cd build
+          if [[ "$ARCHITECTURE" == x86 ]]; then
+            export PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          fi
+          export CFLAGS="${CFLAGS_EXTRA:-}"
+          export CXXFLAGS="${CFLAGS_EXTRA:-}"
+          export LDFLAGS="${CFLAGS_EXTRA:-}"
+          ../source/configure --prefix=/usr --with-quantum-depth=8 --enable-hdri=no --with-heic=yes --disable-openmp
+          make -j2
           make DESTDIR="$PWD/package" install
-
-          magick="$(pwd)/package/usr/bin/magick.exe"
+          magick="$(pwd)/package/usr/bin/magick"
           config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
-          test -x "$magick"
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
-          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red heif-encoding-check.heic
-          test -s heif-encoding-check.heic
-          rm heif-encoding-check.heic
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
+          test -s check.heic
+          strip "$magick" || true
+          tar -C package -czf "ImageMagick-${version}-Q8-ci-linux-${ARCHITECTURE}-glibc.tar.gz" .
 
+      - name: Upload Linux glibc artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagemagick-linux-${{ matrix.architecture }}-glibc
+          path: build/ImageMagick-*-ci-linux-${{ matrix.architecture }}-glibc.tar.gz
+          if-no-files-found: error
+
+  build-linux-musl:
+    runs-on: ubuntu-22.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            image: alpine:3.22
+          - architecture: x86
+            image: i386/alpine:3.22
+          - architecture: arm64
+            image: arm64v8/alpine:3.22
+    steps:
+      - name: Build Linux musl CI artifact
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          apk add --no-cache build-base ca-certificates curl file libheif-dev libjpeg-turbo-dev libpng-dev tiff-dev libwebp-dev pkgconf tar
+          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
+          test -n "$version"
+          curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
+          mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
+          mkdir build && cd build
+          ../source/configure --prefix=/usr --with-quantum-depth=8 --enable-hdri=no --with-heic=yes --disable-openmp
+          make -j2
+          make DESTDIR="$PWD/package" install
+          magick="$(pwd)/package/usr/bin/magick"
+          config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
+          test -s check.heic
+          strip "$magick" || true
+          tar -C package -czf "ImageMagick-${version}-Q8-ci-linux-${ARCHITECTURE}-musl.tar.gz" .
+
+      - name: Upload Linux musl artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagemagick-linux-${{ matrix.architecture }}-musl
+          path: build/ImageMagick-*-ci-linux-${{ matrix.architecture }}-musl.tar.gz
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: windows-2022
+            msystem: UCRT64
+            packages: mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-libheif mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libtiff mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+          - architecture: x86
+            runner: windows-2022
+            msystem: MINGW32
+            packages: mingw-w64-i686-toolchain mingw-w64-i686-libheif mingw-w64-i686-libjpeg-turbo mingw-w64-i686-libpng mingw-w64-i686-libtiff mingw-w64-i686-libwebp mingw-w64-i686-pkgconf mingw-w64-i686-zlib
+          - architecture: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            packages: mingw-w64-clang-aarch64-toolchain mingw-w64-clang-aarch64-libheif mingw-w64-clang-aarch64-libjpeg-turbo mingw-w64-clang-aarch64-libpng mingw-w64-clang-aarch64-libtiff mingw-w64-clang-aarch64-libwebp mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-zlib
+    steps:
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: base-devel git curl tar
+
+      - name: Build Windows CI artifact
+        shell: msys2 {0}
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          MINGW_PACKAGES: ${{ matrix.packages }}
+        run: |
+          set -euo pipefail
+          pacman -S --needed --noconfirm $MINGW_PACKAGES
+          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
+          test -n "$version"
+          curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
+          mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
+          mkdir build && cd build
+          ../source/configure --prefix=/usr --with-quantum-depth=8 --enable-hdri=no --with-heic=yes --disable-shared --enable-static --without-modules --disable-openmp
+          make -j2
+          make DESTDIR="$PWD/package" install
+          magick="$(pwd)/package/usr/bin/magick.exe"
+          config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
+          test -s check.heic
+          strip "$magick"
           cp package/usr/share/doc/ImageMagick-7/LICENSE.md package/ImageMagick-LICENSE.md
           rm -rf package/usr/include package/usr/lib package/usr/share/doc package/usr/share/man
-          rm -f package/usr/bin/Magick++-config.exe package/usr/bin/MagickCore-config.exe package/usr/bin/MagickWand-config.exe
-          strip package/usr/bin/magick.exe
-          archive="ImageMagick-${version}-Q8-static-cli-windows-x86_64.zip"
-          7z a -tzip "../$archive" package/*
+          tar -czf "ImageMagick-${version}-Q8-ci-windows-${ARCHITECTURE}.tar.gz" -C package .
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: imagemagick-windows-x86_64
-          path: build/ImageMagick-*-Q8-static-cli-windows-x86_64.zip
+          name: imagemagick-windows-${{ matrix.architecture }}
+          path: build/ImageMagick-*-ci-windows-${{ matrix.architecture }}.tar.gz
           if-no-files-found: error
