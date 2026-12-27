@@ -52,6 +52,7 @@ jobs:
           sudo apt-get install --no-install-recommends -y \
             build-essential \
             ca-certificates \
+            file \
             libheif-dev \
             libjpeg-dev \
             libpng-dev \
@@ -73,13 +74,43 @@ jobs:
           tar -xzf imagemagick-source.tar.gz --strip-components=1 -C source
           rm imagemagick-source.tar.gz
 
-      - name: Build Q8, Q16, and Q16-HDRI packages
+      - name: Build static CLI and shared runtime packages
         if: steps.existing.outputs.published != 'true'
         env:
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
+
+          strip_elf_files() {
+            local root="$1"
+            while IFS= read -r -d '' file; do
+              if file -b "$file" | grep -q 'ELF'; then
+                strip --strip-unneeded "$file"
+              fi
+            done < <(find "$root" -type f -print0)
+          }
+
+          verify_heif() {
+            local magick="$1"
+            local config_dir="$2"
+            local module_dir="${3:-}"
+            local runtime_path="${4:-}"
+            local output_dir="$5"
+            local -a environment=(env "MAGICK_CONFIGURE_PATH=$config_dir")
+            if [[ -n "$module_dir" ]]; then
+              environment+=("MAGICK_CODER_MODULE_PATH=$module_dir")
+            fi
+            if [[ -n "$runtime_path" ]]; then
+              environment+=("LD_LIBRARY_PATH=$runtime_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+            fi
+            "${environment[@]}" "$magick" -version
+            "${environment[@]}" "$magick" -list format | grep -qiE 'HEIC|HEIF'
+            "${environment[@]}" "$magick" -size 2x2 xc:red "$output_dir/heif-encoding-check.heic"
+            test -s "$output_dir/heif-encoding-check.heic"
+            rm "$output_dir/heif-encoding-check.heic"
+          }
+
           for variant in Q8 Q16 Q16-HDRI; do
             case "$variant" in
               Q8)
@@ -96,8 +127,8 @@ jobs:
                 ;;
             esac
 
-            build_dir="build-$variant"
-            install_dir="$PWD/package-$variant"
+            build_dir="build-$variant-shared"
+            install_dir="$PWD/package-$variant-shared"
             mkdir "$build_dir"
             (
               cd "$build_dir"
@@ -115,26 +146,9 @@ jobs:
             magick="$install_dir/usr/bin/magick"
             coder_module_dir="$(find "$install_dir/usr/lib" -type d -path '*/modules-*/coders' -print -quit)"
             config_dir="$install_dir/usr/etc/ImageMagick-7"
+            test -x "$magick"
             test -d "$coder_module_dir"
             test -d "$config_dir"
-            magick_environment=(
-              env
-              "MAGICK_HOME=$install_dir/usr"
-              "MAGICK_CONFIGURE_PATH=$config_dir"
-              "MAGICK_CODER_MODULE_PATH=$coder_module_dir"
-              "LD_LIBRARY_PATH=$install_dir/usr/lib/x86_64-linux-gnu:$install_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-            )
-            "${magick_environment[@]}" "$magick" -version
-            heif_formats="$("${magick_environment[@]}" "$magick" -list format | grep -iE 'HEIC|HEIF' || true)"
-            if [[ -z "$heif_formats" ]]; then
-              echo 'ImageMagick did not list a HEIC or HEIF format' >&2
-              exit 1
-            fi
-            printf '%s\n' "$heif_formats"
-            "${magick_environment[@]}" "$magick" -size 2x2 xc:red "$install_dir/heif-encoding-check.heic"
-            test -s "$install_dir/heif-encoding-check.heic"
-            rm "$install_dir/heif-encoding-check.heic"
-
             license_file="$install_dir/usr/share/doc/ImageMagick-7/LICENSE.md"
             cp "$license_file" "$install_dir/ImageMagick-LICENSE.md"
             rm -rf "$install_dir/usr/include" \
@@ -145,11 +159,55 @@ jobs:
             rm -f "$install_dir/usr/bin/Magick++-config" \
               "$install_dir/usr/bin/MagickCore-config" \
               "$install_dir/usr/bin/MagickWand-config"
-
-            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-linux-x86_64-glibc.tar.gz"
+            strip_elf_files "$install_dir/usr"
+            runtime_lib_dirs="$(find "$install_dir/usr/lib" -type d -print | paste -sd: -)"
+            verify_heif "$magick" "$config_dir" "$coder_module_dir" "$runtime_lib_dirs" "$install_dir"
+            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-shared-runtime-linux-x86_64-glibc.tar.gz"
             tar -C "$install_dir" -czf "dist/$archive" .
             (cd dist && sha256sum "$archive" > "$archive.sha256")
             rm -rf "$install_dir" "$build_dir"
+
+            static_build_dir="build-$variant-static"
+            static_install_dir="$PWD/package-$variant-static"
+            mkdir "$static_build_dir"
+            (
+              cd "$static_build_dir"
+              ../source/configure \
+                --prefix=/usr \
+                --with-quantum-depth="$quantum_depth" \
+                --enable-hdri="$hdri" \
+                --with-heic=yes \
+                --disable-shared \
+                --enable-static \
+                --without-modules \
+                --disable-openmp
+              make -j2
+              make DESTDIR="$static_install_dir" install
+            )
+
+            static_magick="$static_install_dir/usr/bin/magick"
+            static_config_dir="$static_install_dir/usr/etc/ImageMagick-7"
+            test -x "$static_magick"
+            test -d "$static_config_dir"
+            static_license_file="$static_install_dir/usr/share/doc/ImageMagick-7/LICENSE.md"
+            cp "$static_license_file" "$static_install_dir/ImageMagick-LICENSE.md"
+            rm -rf "$static_install_dir/usr/include" \
+              "$static_install_dir/usr/share/doc" \
+              "$static_install_dir/usr/share/man" \
+              "$static_install_dir/usr/lib"
+            rm -f "$static_install_dir/usr/bin/Magick++-config" \
+              "$static_install_dir/usr/bin/MagickCore-config" \
+              "$static_install_dir/usr/bin/MagickWand-config"
+            strip_elf_files "$static_install_dir/usr"
+            verify_heif "$static_magick" "$static_config_dir" '' '' "$static_install_dir"
+            if ldd "$static_magick" 2>&1 | grep -qE 'libMagick(Core|Wand)-'; then
+              echo 'Static CLI unexpectedly depends on a shared ImageMagick library' >&2
+              exit 1
+            fi
+            static_archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-static-cli-linux-x86_64-glibc.tar.gz"
+            tar -C "$static_install_dir" -czf "dist/$static_archive" .
+            (cd dist && sha256sum "$static_archive" > "$static_archive.sha256")
+            rm -rf "$static_install_dir" "$static_build_dir"
           done
 
       - name: Publish GitHub release
@@ -163,7 +221,7 @@ jobs:
           cat > release-notes.md <<EOF
           ImageMagick ${IMAGEMAGICK_VERSION} built with HEIF/HEIC encoding support.
 
-          Includes Q8, Q16, and Q16-HDRI packages. Each archive has a matching SHA-256 checksum file. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
+          Includes static CLI and shared runtime packages for Q8, Q16, and Q16-HDRI. Each archive has a matching SHA-256 checksum file. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
           EOF
           gh release create "$RELEASE_TAG" dist/* \
             --title "ImageMagick ${IMAGEMAGICK_VERSION} for Linux x86_64 (glibc)" \
