@@ -4,7 +4,7 @@ This repository builds Linux x86_64 ImageMagick binaries with HEIF/HEIC encoding
 
 ## Available packages
 
-Each GitHub Release contains six `.tar.gz` archives and a matching `.sha256` checksum file for each archive:
+Each build published to a GitHub Release contains six `.tar.gz` archives and a matching `.sha256` checksum file for each archive:
 
 - `*-static-cli-*` contains a stripped, statically linked ImageMagick CLI and the ImageMagick configuration it needs. ImageMagick's own libraries are linked into the executable.
 - `*-shared-runtime-*` contains stripped shared ImageMagick libraries, coder modules, the `magick` runtime, and configuration files for applications such as Python bindings.
@@ -12,7 +12,7 @@ Each GitHub Release contains six `.tar.gz` archives and a matching `.sha256` che
 - `Q16` uses 16-bit quantum depth.
 - `Q16-HDRI` uses 16-bit quantum depth with HDRI enabled.
 
-Package names identify the upstream ImageMagick version, quantum configuration, Linux platform, architecture, and C library. The current build target is `linux-x86_64-glibc`. macOS packages are not currently built.
+Package names identify the upstream ImageMagick version, quantum configuration, Linux platform, architecture, C library, and the 7-character commit hash that produced the build. Different commits can therefore publish assets to the same GitHub Release without filename collisions. The current build target is `linux-x86_64-glibc`. macOS packages are not currently built.
 
 ## Install
 

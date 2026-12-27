@@ -29,17 +29,27 @@ jobs:
             echo 'Could not determine the latest ImageMagick release' >&2
             exit 1
           fi
+          asset_suffix="${GITHUB_SHA::7}"
+          if [[ -z "$asset_suffix" ]]; then
+            echo 'Could not determine the commit hash for release assets' >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=imagemagick-$version-linux-x86_64-glibc" >> "$GITHUB_OUTPUT"
+          echo "asset_suffix=$asset_suffix" >> "$GITHUB_OUTPUT"
 
-      - name: Check whether this release already exists
+      - name: Check whether this commit is already published
         id: existing
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
+          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+          ASSET_SUFFIX: ${{ steps.upstream.outputs.asset_suffix }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          expected_asset="ImageMagick-${IMAGEMAGICK_VERSION}-Q8-static-cli-linux-x86_64-glibc-${ASSET_SUFFIX}.tar.gz"
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' 2>/dev/null \
+            | grep -Fxq "$expected_asset"; then
             echo 'published=true' >> "$GITHUB_OUTPUT"
           else
             echo 'published=false' >> "$GITHUB_OUTPUT"
@@ -66,6 +76,7 @@ jobs:
         if: steps.existing.outputs.published != 'true'
         env:
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+          ASSET_SUFFIX: ${{ steps.upstream.outputs.asset_suffix }}
         run: |
           curl --fail --location --retry 3 \
             "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${IMAGEMAGICK_VERSION}.tar.gz" \
@@ -162,7 +173,7 @@ jobs:
             strip_elf_files "$install_dir/usr"
             runtime_lib_dirs="$(find "$install_dir/usr/lib" -type d -print | paste -sd: -)"
             verify_heif "$magick" "$config_dir" "$coder_module_dir" "$runtime_lib_dirs" "$install_dir"
-            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-shared-runtime-linux-x86_64-glibc.tar.gz"
+            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-shared-runtime-linux-x86_64-glibc-${ASSET_SUFFIX}.tar.gz"
             tar -C "$install_dir" -czf "dist/$archive" .
             (cd dist && sha256sum "$archive" > "$archive.sha256")
             rm -rf "$install_dir" "$build_dir"
@@ -204,7 +215,7 @@ jobs:
               echo 'Static CLI unexpectedly depends on a shared ImageMagick library' >&2
               exit 1
             fi
-            static_archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-static-cli-linux-x86_64-glibc.tar.gz"
+            static_archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-static-cli-linux-x86_64-glibc-${ASSET_SUFFIX}.tar.gz"
             tar -C "$static_install_dir" -czf "dist/$static_archive" .
             (cd dist && sha256sum "$static_archive" > "$static_archive.sha256")
             rm -rf "$static_install_dir" "$static_build_dir"
@@ -217,12 +228,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+          ASSET_SUFFIX: ${{ steps.upstream.outputs.asset_suffix }}
         run: |
           cat > release-notes.md <<EOF
           ImageMagick ${IMAGEMAGICK_VERSION} built with HEIF/HEIC encoding support.
 
-          Includes static CLI and shared runtime packages for Q8, Q16, and Q16-HDRI. Each archive has a matching SHA-256 checksum file. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
+          Includes static CLI and shared runtime packages for Q8, Q16, and Q16-HDRI. Each archive has a matching SHA-256 checksum file. Asset names include commit ${ASSET_SUFFIX} so builds from different commits can coexist. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
           EOF
-          gh release create "$RELEASE_TAG" dist/* \
-            --title "ImageMagick ${IMAGEMAGICK_VERSION} for Linux x86_64 (glibc)" \
-            --notes-file release-notes.md
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*
+          else
+            gh release create "$RELEASE_TAG" dist/* \
+              --title "ImageMagick ${IMAGEMAGICK_VERSION} for Linux x86_64 (glibc)" \
+              --notes-file release-notes.md
+          fi
