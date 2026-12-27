@@ -284,6 +284,8 @@ jobs:
           packages=(build-essential ca-certificates curl file jq libheif-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev pkg-config tar)
           if [[ "$ARCHITECTURE" == x86 ]]; then
             packages+=(gcc-multilib g++-multilib libc6-dev:i386 libheif-dev:i386 libjpeg-dev:i386 libpng-dev:i386 libtiff-dev:i386 libwebp-dev:i386 zlib1g-dev:i386)
+          elif [[ "$ARCHITECTURE" == arm64 ]]; then
+            packages+=(libheif-plugin-x265)
           fi
           sudo apt-get install --no-install-recommends -y "${packages[@]}"
           version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
