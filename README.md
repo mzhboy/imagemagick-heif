@@ -12,7 +12,7 @@ Each build published to a GitHub Release contains six `.tar.gz` archives and a m
 - `Q16` uses 16-bit quantum depth.
 - `Q16-HDRI` uses 16-bit quantum depth with HDRI enabled.
 
-Package names identify the upstream ImageMagick version, quantum configuration, Linux platform, architecture, C library, and the 7-character commit hash that produced the build. Different commits can therefore publish assets to the same GitHub Release without filename collisions. The current build target is `linux-x86_64-glibc`. macOS packages are not currently built.
+Package names identify the upstream ImageMagick version, quantum configuration, Linux platform, architecture, and C library. The GitHub Release tag records the x265 version, upstream release timestamp, and 7-character build commit hash in the form `7.1.2-39_heif+x265-3.5_20261225T120000Z_abcdef0`. The current build target is `linux-x86_64-glibc`. macOS packages are not currently built.
 
 ## Install
 

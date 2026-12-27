@@ -24,19 +24,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="$(gh api repos/ImageMagick/ImageMagick/releases/latest --jq '.tag_name')"
-          if [[ -z "$version" || "$version" == *$'\n'* ]]; then
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libx265-dev pkg-config jq
+          release_json="$(gh api repos/ImageMagick/ImageMagick/releases/latest)"
+          version="$(jq -r '.tag_name' <<<"$release_json")"
+          published_at="$(jq -r '.published_at' <<<"$release_json")"
+          if [[ -z "$version" || "$version" == "null" || -z "$published_at" || "$published_at" == "null" ]]; then
             echo 'Could not determine the latest ImageMagick release' >&2
             exit 1
           fi
-          asset_suffix="${GITHUB_SHA::7}"
-          if [[ -z "$asset_suffix" ]]; then
-            echo 'Could not determine the commit hash for release assets' >&2
+          x265_version="$(pkg-config --modversion x265 2>/dev/null || true)"
+          if [[ -z "$x265_version" ]]; then
+            echo 'Could not determine the x265 version' >&2
             exit 1
           fi
+          release_timestamp="$(date -u -d "$published_at" '+%Y%m%dT%H%M%SZ')"
+          release_tag="${version}_heif+x265-${x265_version}_${release_timestamp}_${GITHUB_SHA::7}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=imagemagick-$version-linux-x86_64-glibc" >> "$GITHUB_OUTPUT"
-          echo "asset_suffix=$asset_suffix" >> "$GITHUB_OUTPUT"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "x265_version=$x265_version" >> "$GITHUB_OUTPUT"
+          echo "release_timestamp=$release_timestamp" >> "$GITHUB_OUTPUT"
 
       - name: Check whether this commit is already published
         id: existing
@@ -45,9 +52,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
-          ASSET_SUFFIX: ${{ steps.upstream.outputs.asset_suffix }}
         run: |
-          expected_asset="ImageMagick-${IMAGEMAGICK_VERSION}-Q8-static-cli-linux-x86_64-glibc-${ASSET_SUFFIX}.tar.gz"
+          expected_asset="ImageMagick-${IMAGEMAGICK_VERSION}-Q8-static-cli-linux-x86_64-glibc.tar.gz"
           if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' 2>/dev/null \
             | grep -Fx "$expected_asset" >/dev/null; then
             echo 'published=true' >> "$GITHUB_OUTPUT"
@@ -88,7 +94,6 @@ jobs:
         if: steps.existing.outputs.published != 'true'
         env:
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
-          ASSET_SUFFIX: ${{ steps.upstream.outputs.asset_suffix }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -175,7 +180,7 @@ jobs:
             strip_elf_files "$install_dir/usr"
             runtime_lib_dirs="$(find "$install_dir/usr/lib" -type d -print | paste -sd: -)"
             verify_heif "$magick" "$config_dir" "$coder_module_dir" "$runtime_lib_dirs" "$install_dir"
-            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-shared-runtime-linux-x86_64-glibc-${ASSET_SUFFIX}.tar.gz"
+            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-shared-runtime-linux-x86_64-glibc.tar.gz"
             tar -C "$install_dir" -czf "dist/$archive" .
             (cd dist && sha256sum "$archive" > "$archive.sha256")
             rm -rf "$install_dir" "$build_dir"
@@ -217,7 +222,7 @@ jobs:
               echo 'Static CLI unexpectedly depends on a shared ImageMagick library' >&2
               exit 1
             fi
-            static_archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-static-cli-linux-x86_64-glibc-${ASSET_SUFFIX}.tar.gz"
+            static_archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-static-cli-linux-x86_64-glibc.tar.gz"
             tar -C "$static_install_dir" -czf "dist/$static_archive" .
             (cd dist && sha256sum "$static_archive" > "$static_archive.sha256")
             rm -rf "$static_install_dir" "$static_build_dir"
@@ -230,12 +235,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
-          ASSET_SUFFIX: ${{ steps.upstream.outputs.asset_suffix }}
         run: |
           cat > release-notes.md <<EOF
           ImageMagick ${IMAGEMAGICK_VERSION} built with HEIF/HEIC encoding support.
 
-          Includes static CLI and shared runtime packages for Q8, Q16, and Q16-HDRI. Each archive has a matching SHA-256 checksum file. Asset names include commit ${ASSET_SUFFIX} so builds from different commits can coexist. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
+          x265 ${X265_VERSION}, upstream release timestamp ${RELEASE_TIMESTAMP}, and build commit ${GITHUB_SHA::7} identify this build. Includes static CLI and shared runtime packages for Q8, Q16, and Q16-HDRI. Each archive has a matching SHA-256 checksum file. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
           EOF
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" dist/*
