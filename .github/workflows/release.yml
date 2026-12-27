@@ -113,9 +113,15 @@ jobs:
             )
 
             magick="$install_dir/usr/bin/magick"
+            coder_module_dir="$(find "$install_dir/usr/lib" -type d -path '*/modules-*/coders' -print -quit)"
+            config_dir="$install_dir/usr/etc/ImageMagick-7"
+            test -d "$coder_module_dir"
+            test -d "$config_dir"
             magick_environment=(
               env
               "MAGICK_HOME=$install_dir/usr"
+              "MAGICK_CONFIGURE_PATH=$config_dir"
+              "MAGICK_CODER_MODULE_PATH=$coder_module_dir"
               "LD_LIBRARY_PATH=$install_dir/usr/lib/x86_64-linux-gnu:$install_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             )
             "${magick_environment[@]}" "$magick" -version
