@@ -302,6 +302,8 @@ jobs:
           make DESTDIR="$PWD/package" install
           magick="$(pwd)/package/usr/bin/magick"
           config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
+          runtime_lib_dirs="$(find "$(pwd)/package/usr/lib" -type d -print | paste -sd: -)"
+          export LD_LIBRARY_PATH="$runtime_lib_dirs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
@@ -349,6 +351,8 @@ jobs:
           make DESTDIR="$PWD/package" install
           magick="$(pwd)/package/usr/bin/magick"
           config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
+          runtime_lib_dirs="$(find "$(pwd)/package/usr/lib" -type d -print | paste -sd: -)"
+          export LD_LIBRARY_PATH="$runtime_lib_dirs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
           MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red check.heic
