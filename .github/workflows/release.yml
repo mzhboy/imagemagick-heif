@@ -235,6 +235,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
           IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+          X265_VERSION: ${{ steps.upstream.outputs.x265_version }}
+          RELEASE_TIMESTAMP: ${{ steps.upstream.outputs.release_timestamp }}
         run: |
           cat > release-notes.md <<EOF
           ImageMagick ${IMAGEMAGICK_VERSION} built with HEIF/HEIC encoding support.
@@ -248,3 +250,76 @@ jobs:
               --title "ImageMagick ${IMAGEMAGICK_VERSION} for Linux x86_64 (glibc)" \
               --notes-file release-notes.md
           fi
+
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            git
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-libheif
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libtiff
+            mingw-w64-ucrt-x86_64-libwebp
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-zlib
+
+      - name: Build Windows HEIF CLI
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
+          test -n "$version"
+          curl --fail --location --retry 3 \
+            "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" \
+            --output imagemagick-source.tar.gz
+          mkdir source
+          tar -xzf imagemagick-source.tar.gz --strip-components=1 -C source
+          rm imagemagick-source.tar.gz
+
+          mkdir build
+          cd build
+          ../source/configure \
+            --prefix=/usr \
+            --with-quantum-depth=8 \
+            --enable-hdri=no \
+            --with-heic=yes \
+            --disable-shared \
+            --enable-static \
+            --without-modules \
+            --disable-openmp
+          make -j"$(nproc)"
+          make DESTDIR="$PWD/package" install
+
+          magick="$(pwd)/package/usr/bin/magick.exe"
+          config_dir="$(pwd)/package/usr/etc/ImageMagick-7"
+          test -x "$magick"
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -version
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -list format | grep -iE 'HEIC|HEIF'
+          MAGICK_CONFIGURE_PATH="$config_dir" "$magick" -size 2x2 xc:red heif-encoding-check.heic
+          test -s heif-encoding-check.heic
+          rm heif-encoding-check.heic
+
+          cp package/usr/share/doc/ImageMagick-7/LICENSE.md package/ImageMagick-LICENSE.md
+          rm -rf package/usr/include package/usr/lib package/usr/share/doc package/usr/share/man
+          rm -f package/usr/bin/Magick++-config.exe package/usr/bin/MagickCore-config.exe package/usr/bin/MagickWand-config.exe
+          strip package/usr/bin/magick.exe
+          archive="ImageMagick-${version}-Q8-static-cli-windows-x86_64.zip"
+          7z a -tzip "../$archive" package/*
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagemagick-windows-x86_64
+          path: build/ImageMagick-*-Q8-static-cli-windows-x86_64.zip
+          if-no-files-found: error
