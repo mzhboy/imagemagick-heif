@@ -313,17 +313,20 @@ jobs:
           if-no-files-found: error
 
   build-linux-musl:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - architecture: x86_64
+            runner: ubuntu-22.04
             image: alpine:3.22
           - architecture: x86
+            runner: ubuntu-22.04
             image: i386/alpine:3.22
           - architecture: arm64
+            runner: ubuntu-24.04-arm
             image: arm64v8/alpine:3.22
     steps:
       - name: Build Linux musl CI artifact
