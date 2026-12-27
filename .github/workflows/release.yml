@@ -16,7 +16,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-linux:
+  prepare-release:
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y jq libx265-dev pkg-config
+          release_json="$(gh api repos/ImageMagick/ImageMagick/releases/latest)"
+          version="$(jq -r '.tag_name' <<<"$release_json")"
+          published_at="$(jq -r '.published_at' <<<"$release_json")"
+          x265_version="$(pkg-config --modversion x265)"
+          timestamp="$(date -u -d "$published_at" '+%Y%m%dT%H%M%SZ')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=${version}_heif+x265-${x265_version}_${timestamp}_${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  build-linux-release-x86_64:
     runs-on: ubuntu-22.04
     steps:
       - name: Get latest upstream release
@@ -228,28 +248,12 @@ jobs:
             rm -rf "$static_install_dir" "$static_build_dir"
           done
 
-      - name: Publish GitHub release
-        if: steps.existing.outputs.published != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
-          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
-          X265_VERSION: ${{ steps.upstream.outputs.x265_version }}
-          RELEASE_TIMESTAMP: ${{ steps.upstream.outputs.release_timestamp }}
-        run: |
-          cat > release-notes.md <<EOF
-          ImageMagick ${IMAGEMAGICK_VERSION} built with HEIF/HEIC encoding support.
-
-          x265 ${X265_VERSION}, upstream release timestamp ${RELEASE_TIMESTAMP}, and build commit ${GITHUB_SHA::7} identify this build. Includes static CLI and shared runtime packages for Q8, Q16, and Q16-HDRI. Each archive has a matching SHA-256 checksum file. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
-          EOF
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" dist/*
-          else
-            gh release create "$RELEASE_TAG" dist/* \
-              --title "ImageMagick ${IMAGEMAGICK_VERSION} for Linux x86_64 (glibc)" \
-              --notes-file release-notes.md
-          fi
+      - name: Upload Linux release artifact bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagemagick-linux-x86_64-glibc-release
+          path: dist/*
+          if-no-files-found: error
 
   build-linux-glibc:
     runs-on: ${{ matrix.runner }}
@@ -418,3 +422,31 @@ jobs:
           name: imagemagick-windows-${{ matrix.architecture }}
           path: build/ImageMagick-*-ci-windows-${{ matrix.architecture }}.tar.gz
           if-no-files-found: error
+
+  publish-release:
+    needs:
+      - prepare-release
+      - build-linux-release-x86_64
+      - build-linux-glibc
+      - build-linux-musl
+      - build-windows
+    if: ${{ !cancelled() && needs.build-linux-release-x86_64.result == 'success' && needs.build-linux-glibc.result == 'success' && needs.build-linux-musl.result == 'success' && needs.build-windows.result == 'success' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish unified GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+          IMAGEMAGICK_VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -n "$(find dist -type f -print -quit)"
+          gh release create "$RELEASE_TAG" dist/* \
+            --title "ImageMagick ${IMAGEMAGICK_VERSION} with HEIF support" \
+            --notes "Runtime artifacts for Linux glibc, Linux musl, and Windows architectures."
