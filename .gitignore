@@ -1,0 +1,22 @@
+# Local build output
+/build-*/
+/package-*/
+/dist/
+/source/
+*.tar.gz
+*.sha256
+
+# Editor and agent state
+.codex/
+.agents/
+
+# Miscellaneous build files
+*.o
+*.lo
+*.la
+*.log
+*.cache
+
+# Legacy and generated build files
+/target/
+**/*.rs.bk

@@ -1,0 +1,148 @@
+name: Build and release ImageMagick with HEIF encoding
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: imagemagick-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Get latest upstream release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(gh api repos/ImageMagick/ImageMagick/releases/latest --jq '.tag_name')"
+          if [[ -z "$version" || "$version" == *$'\n'* ]]; then
+            echo 'Could not determine the latest ImageMagick release' >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=imagemagick-$version-linux-x86_64-glibc" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether this release already exists
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'published=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install build dependencies
+        if: steps.existing.outputs.published != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential \
+            ca-certificates \
+            libheif-dev \
+            libjpeg-dev \
+            libpng-dev \
+            libtiff-dev \
+            libwebp-dev \
+            pkg-config \
+            xz-utils \
+            zlib1g-dev
+
+      - name: Download ImageMagick source
+        if: steps.existing.outputs.published != 'true'
+        env:
+          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          curl --fail --location --retry 3 \
+            "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${IMAGEMAGICK_VERSION}.tar.gz" \
+            --output imagemagick-source.tar.gz
+          mkdir source
+          tar -xzf imagemagick-source.tar.gz --strip-components=1 -C source
+          rm imagemagick-source.tar.gz
+
+      - name: Build Q8, Q16, and Q16-HDRI packages
+        if: steps.existing.outputs.published != 'true'
+        env:
+          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for variant in Q8 Q16 Q16-HDRI; do
+            case "$variant" in
+              Q8)
+                quantum_depth=8
+                hdri=no
+                ;;
+              Q16)
+                quantum_depth=16
+                hdri=no
+                ;;
+              Q16-HDRI)
+                quantum_depth=16
+                hdri=yes
+                ;;
+            esac
+
+            build_dir="build-$variant"
+            install_dir="$PWD/package-$variant"
+            mkdir "$build_dir"
+            (
+              cd "$build_dir"
+              ../source/configure \
+                --prefix=/usr \
+                --with-quantum-depth="$quantum_depth" \
+                --enable-hdri="$hdri" \
+                --with-heic=yes \
+                --with-modules \
+                --disable-openmp
+              make -j2
+              make DESTDIR="$install_dir" install
+            )
+
+            magick="$install_dir/usr/bin/magick"
+            magick_environment=(
+              env
+              "MAGICK_HOME=$install_dir/usr"
+              "LD_LIBRARY_PATH=$install_dir/usr/lib/x86_64-linux-gnu:$install_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            )
+            "${magick_environment[@]}" "$magick" -version
+            "${magick_environment[@]}" "$magick" -list format | grep -E '^ *HEIC\*? ' >/dev/null
+            "${magick_environment[@]}" "$magick" -size 2x2 xc:red "$install_dir/heif-encoding-check.heic"
+            test -s "$install_dir/heif-encoding-check.heic"
+            rm "$install_dir/heif-encoding-check.heic"
+
+            archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-linux-x86_64-glibc.tar.gz"
+            tar -C "$install_dir" -czf "dist/$archive" .
+            sha256sum "dist/$archive" > "dist/$archive.sha256"
+            rm -rf "$install_dir" "$build_dir"
+          done
+
+      - name: Publish GitHub release
+        if: steps.existing.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
+          IMAGEMAGICK_VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          cat > release-notes.md <<EOF
+          ImageMagick ${IMAGEMAGICK_VERSION} built with HEIF/HEIC encoding support.
+
+          Includes Q8, Q16, and Q16-HDRI packages. Each archive has a matching SHA-256 checksum file. These binaries target Linux x86_64 with glibc and were built on Ubuntu 22.04. Runtime libraries provided by Ubuntu are required.
+          EOF
+          gh release create "$RELEASE_TAG" dist/* \
+            --title "ImageMagick ${IMAGEMAGICK_VERSION} for Linux x86_64 (glibc)" \
+            --notes-file release-notes.md
