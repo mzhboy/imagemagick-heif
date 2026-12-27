@@ -373,10 +373,6 @@ jobs:
             runner: windows-2022
             msystem: UCRT64
             packages: mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-libheif mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libtiff mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
-          - architecture: x86
-            runner: windows-2022
-            msystem: MINGW32
-            packages: mingw-w64-i686-toolchain mingw-w64-i686-libheif mingw-w64-i686-libjpeg-turbo mingw-w64-i686-libpng mingw-w64-i686-libtiff mingw-w64-i686-libwebp mingw-w64-i686-pkgconf mingw-w64-i686-zlib
           - architecture: arm64
             runner: windows-11-arm
             msystem: CLANGARM64

@@ -12,7 +12,7 @@ Each build published to a GitHub Release contains six `.tar.gz` archives and a m
 - `Q16` uses 16-bit quantum depth.
 - `Q16-HDRI` uses 16-bit quantum depth with HDRI enabled.
 
-Package names identify the upstream ImageMagick version, quantum configuration, Linux platform, architecture, and C library. The GitHub Release tag records the x265 version, upstream release timestamp, and 7-character build commit hash in the form `7.1.2-39_heif+x265-3.5_20261225T120000Z_abcdef0`. The release packages target `linux-x86_64-glibc`. CI also builds Linux `x86_64`, `x86`, and `arm64` variants with both glibc and musl, plus Windows `x86_64`, `x86`, and `arm64` variants. CI packages are available as workflow artifacts. macOS packages are not currently built.
+Package names identify the upstream ImageMagick version, quantum configuration, Linux platform, architecture, and C library. The GitHub Release tag records the x265 version, upstream release timestamp, and 7-character build commit hash in the form `7.1.2-39_heif+x265-3.5_20261225T120000Z_abcdef0`. The release packages target `linux-x86_64-glibc`. CI also builds Linux `x86_64`, `x86`, and `arm64` variants with both glibc and musl, plus Windows `x86_64` and `arm64` variants. CI packages are available as workflow artifacts. macOS packages are not currently built.
 
 ## Install
 
@@ -54,7 +54,7 @@ The HEVC encoder included by the system's libheif may be subject to its own lice
 
 ## Build workflow
 
-The workflow checks the latest official ImageMagick GitHub release when changes are pushed to `main`, once per day, or when started manually from the GitHub Actions tab. The Ubuntu 22.04 x86_64 job produces static CLI and shared runtime release artifacts for each quantum variant, strips generated ELF executables and shared libraries, and verifies HEIC support before packaging. Separate CI matrices build Linux glibc and musl variants for `x86_64`, `x86`, and `arm64`, and Windows variants for the same architectures through MSYS2. Every CI matrix item performs a HEIF encoding check and uploads an architecture-specific artifact. macOS runners are excluded.
+The workflow checks the latest official ImageMagick GitHub release when changes are pushed to `main`, once per day, or when started manually from the GitHub Actions tab. The Ubuntu 22.04 x86_64 job produces static CLI and shared runtime release artifacts for each quantum variant, strips generated ELF executables and shared libraries, and verifies HEIC support before packaging. Separate CI matrices build Linux glibc and musl variants for `x86_64`, `x86`, and `arm64`, and Windows x86_64 and arm64 variants through MSYS2. Every CI matrix item performs a HEIF encoding check and uploads an architecture-specific artifact. macOS runners are excluded.
 
 ## License
 

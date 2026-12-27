@@ -32,7 +32,7 @@ Every artifact includes the operating system, architecture, and libc where appli
 ```text
 ImageMagick-7.1.2-39-Q16-static-cli-linux-x86_64-glibc.tar.gz
 ImageMagick-7.1.2-39-Q8-ci-linux-arm64-musl.tar.gz
-ImageMagick-7.1.2-39-Q8-ci-windows-x86.tar.gz
+ImageMagick-7.1.2-39-Q8-ci-windows-arm64.tar.gz
 ```
 
 The Linux x86_64 glibc release bundle is the source of the official runtime release assets. The other matrix artifacts are uploaded to the same release after all build jobs succeed.
