@@ -277,12 +277,12 @@ jobs:
             sudo dpkg --add-architecture i386
           fi
           sudo apt-get update
-          packages=(build-essential ca-certificates curl file libheif-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev pkg-config tar)
+          packages=(build-essential ca-certificates curl file jq libheif-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev pkg-config tar)
           if [[ "$ARCHITECTURE" == x86 ]]; then
             packages+=(gcc-multilib g++-multilib libc6-dev:i386 libheif-dev:i386 libjpeg-dev:i386 libpng-dev:i386 libtiff-dev:i386 libwebp-dev:i386 zlib1g-dev:i386)
           fi
           sudo apt-get install --no-install-recommends -y "${packages[@]}"
-          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
+          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
           test -n "$version"
           curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
           mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
@@ -331,8 +331,8 @@ jobs:
           ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
-          apk add --no-cache build-base ca-certificates curl file libheif-dev libjpeg-turbo-dev libpng-dev tiff-dev libwebp-dev pkgconf tar
-          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
+          apk add --no-cache build-base ca-certificates curl file jq libheif-dev libjpeg-turbo-dev libpng-dev tiff-dev libwebp-dev pkgconf tar
+          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
           test -n "$version"
           curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
           mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
@@ -380,7 +380,7 @@ jobs:
         with:
           msystem: ${{ matrix.msystem }}
           update: true
-          install: base-devel git curl tar
+          install: base-devel git curl jq tar
 
       - name: Build Windows CI artifact
         shell: msys2 {0}
@@ -390,7 +390,7 @@ jobs:
         run: |
           set -euo pipefail
           pacman -S --needed --noconfirm $MINGW_PACKAGES
-          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | sed -n 's/.*"tag_name": "\\([^"]*\\)".*/\\1/p')"
+          version="$(curl --fail --location --silent https://api.github.com/repos/ImageMagick/ImageMagick/releases/latest | jq -r '.tag_name')"
           test -n "$version"
           curl --fail --location --retry 3 "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${version}.tar.gz" -o source.tar.gz
           mkdir source && tar -xzf source.tar.gz --strip-components=1 -C source
