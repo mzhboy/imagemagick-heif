@@ -135,6 +135,17 @@ jobs:
             test -s "$install_dir/heif-encoding-check.heic"
             rm "$install_dir/heif-encoding-check.heic"
 
+            license_file="$install_dir/usr/share/doc/ImageMagick-7/LICENSE.md"
+            cp "$license_file" "$install_dir/ImageMagick-LICENSE.md"
+            rm -rf "$install_dir/usr/include" \
+              "$install_dir/usr/lib/pkgconfig" \
+              "$install_dir/usr/share/doc" \
+              "$install_dir/usr/share/man"
+            find "$install_dir/usr/lib" -type f \( -name '*.a' -o -name '*.la' \) -delete
+            rm -f "$install_dir/usr/bin/Magick++-config" \
+              "$install_dir/usr/bin/MagickCore-config" \
+              "$install_dir/usr/bin/MagickWand-config"
+
             archive="ImageMagick-${IMAGEMAGICK_VERSION}-${variant}-linux-x86_64-glibc.tar.gz"
             tar -C "$install_dir" -czf "dist/$archive" .
             sha256sum "dist/$archive" > "dist/$archive.sha256"
