@@ -10,7 +10,7 @@ python3 "$repository_root/scripts/validate-manifests.py"
 if command -v shellcheck >/dev/null 2>&1; then
   mapfile -t shell_scripts < <(find "$repository_root/scripts" -type f -name '*.sh' -print)
   if ((${#shell_scripts[@]})); then
-    shellcheck "${shell_scripts[@]}"
+    shellcheck -x "${shell_scripts[@]}"
   fi
 fi
 
