@@ -2,6 +2,21 @@
 
 The project builds third-party dependencies from pinned source archives and compiles ImageMagick against an isolated dependency prefix. Every archive checksum, dependency version, compiler choice, and verification result is recorded in the build reports.
 
+## Requirements
+
+### Linux
+
+- Alpine 3.22 (or an equivalent musl environment) with `bash`, `autoconf`, `automake`, `libtool`, `make`, `cmake`, `pkgconf`, `python3`, `curl`, `file`, `binutils`, `git`, `perl`, `tar`, and `xz`.
+- A native or cross musl compiler available through `CC`, `CXX`, `AR`, `RANLIB`, and `STRIP`.
+- Disk space under the chosen `BUILD_ROOT`; all generated files, including `TMPDIR`, stay there.
+
+### Windows
+
+- Windows Server 2025 for x86_64 or Windows 11 ARM for ARM64.
+- Visual Studio 2022 or newer with the C++ build tools and Windows SDK.
+- CMake, Git, `curl.exe`, `tar.exe`, Python 3, and 7-Zip (`7z.exe`) on `PATH` (or in the standard Program Files location) for the default `.7z` package format.
+- PowerShell 7 (`pwsh`).
+
 ## Linux
 
 The release entry point is `scripts/imagemagick/build-linux-static.sh`. It builds all current Linux dependencies statically, builds ImageMagick with `--enable-zero-configuration`, strips debug information, hides the dependency prefix, and verifies the final executable before reporting success.
@@ -43,27 +58,91 @@ The CI workflow `.github/workflows/build-linux.yml` builds all six Linux targets
 
 `scripts/imagemagick/build-linux.sh` is retained as a lower-level helper for compiling ImageMagick against an already-populated static prefix. It is not used by the release CI path.
 
+### Linux verification
+
+The build runs the following checks against the final stripped executable after moving the dependency prefix away:
+
+- `verify-static-linux.sh`: ELF static-link and architecture checks.
+- `verify-debug-info.sh`: no `.debug*` or `.gnu_debuglink` sections.
+- `verify-single-file.sh`: execution from an empty directory with a clean environment.
+- `verify-formats.py`: ImageMagick-generated source images for PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JXL, JP2, J2K, and BMP, plus alpha, high-bit-depth, and animation round trips on supported formats.
+- `verify-icc.sh`: Little CMS delegate and RGB/CMYK testbed profile transformations.
+- `verify-raw.py`: identification and read-only decoding of the genuine CC0 RAW fixtures in `tests/fixtures/raw/`.
+
 ## Runtime configuration
 
 Linux builds use ImageMagick's upstream `--enable-zero-configuration` option. The executable does not load coder modules, filter modules, `delegates.xml`, `colors.xml`, `type.xml`, or an external `policy.xml`. Review [SECURITY.md](SECURITY.md) before processing untrusted input.
-
-Current Linux builds link PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JPEG XL, JP2, and J2K read/write support, plus read-only RAW decoding through LibRaw. Little CMS provides RGB and CMYK profile transformations. ICC transformation tests use the upstream Little CMS testbed profiles from the pinned source archive; those test profiles are not bundled into the executable or distributed as release profile assets. RAW tests decode the CC0 fixtures in `tests/fixtures/raw/` and verify that output PNG dimensions match the source. SVG, font/FreeType, PDF/PostScript, and other external-resource formats remain disabled.
 
 ## Windows
 
 Windows uses a separate CMake and MSVC entry point because ImageMagick's Windows build system and runtime library settings differ from the Unix build.
 
-The Windows phase-2 entry point downloads and verifies the pinned x265 source, builds `x265-static.lib` with the static MSVC runtime, and adds libheif's upstream `encoder_x265.cc` directly to the generated libheif project. The static library is registered through ImageMagick Configure's existing `Artifacts/pre-build-libs.txt` mechanism so only the application link step consumes it, and the solution-wide include paths remain untouched. The build fails if x265 is missing, the checksum is wrong, or HEIC, HEIF, and AVIF cannot each be written and read from an isolated directory. This is required because the ImageMagick-maintained Windows HEIF configuration does not include x265 by default.
+The Windows phase-2 entry point downloads and verifies the pinned x265 source, builds `x265-static.lib` with the static MSVC runtime, and adds libheif's upstream `encoder_x265.cc` directly to the generated libheif project. The static library is registered through ImageMagick Configure's existing `Artifacts/pre-build-libs.txt` mechanism so only the application link step consumes it, and the solution-wide include paths remain untouched. The build fails if x265 is missing, the checksum is wrong, or the packaged executables cannot run their format checks.
 
-The Windows workflow builds all six targets: x86_64 and ARM64, each with Q8, Q16, and Q16-HDRI. x86_64 targets run on `windows-2025`; ARM64 targets run natively on `windows-11-arm` so the generated executable is executed and verified on its target architecture. The script selects the Configure executable and Visual Studio host tools for the runner architecture while passing the target architecture separately to Configure and MSBuild.
-
-The resulting binary is expected to report `rw+` for `AVIF`, `HEIC`, and `HEIF` in `magick -list format`. A line showing `r--` is a failed Windows codec build even when the compile job itself succeeds.
+The Windows workflow builds all six targets: x86_64 and ARM64, each with Q8, Q16, and Q16-HDRI. x86_64 targets run on `windows-2025`; ARM64 targets run natively on `windows-11-arm` so the generated executables are executed and verified on their target architecture. The script selects the Configure executable and Visual Studio host tools for the runner architecture while passing the target architecture separately to Configure and MSBuild.
 
 ```powershell
-.\scripts\imagemagick\configure-windows.ps1 -Source C:\src\ImageMagick -BuildDirectory build\windows-Q16 -Quantum Q16
-.\scripts\imagemagick\build-windows.ps1 -BuildDirectory build\windows-Q16 -Prefix build\prefix
-
-# ImageMagick's maintained Windows dependency checkout with static HEIC/HEIF encoding
 .\scripts\imagemagick\build-windows-phase2.ps1 -Architecture x64 -Quantum Q16
 .\scripts\imagemagick\build-windows-phase2.ps1 -Architecture ARM64 -Quantum Q16-HDRI
+
+# Optional alternative archive format; a release must use one format for all six packages.
+.\scripts\imagemagick\build-windows-phase2.ps1 -Architecture x64 -Quantum Q16 -ArchiveFormat zip
 ```
+
+The build creates a fixed-name portable package under `build\phase2-windows\artifacts`:
+
+```text
+imagemagick-windows-x86_64-static-Q16.7z
+imagemagick-windows-x86_64-static-Q8.7z
+imagemagick-windows-x86_64-static-Q16-HDRI.7z
+imagemagick-windows-arm64-static-Q16.7z
+```
+
+The package root contains every `*.exe` produced by the ImageMagick build (at minimum `magick.exe`, plus generated companion tools such as `identify.exe`, `compare.exe`, `composite.exe`, `conjure.exe`, `mogrify.exe`, `montage.exe`, and `stream.exe`), `LICENSE.txt`, `NOTICE.txt` when available, and `sRGB.icc` when generated. Companion executables are independent PE files, not symlinks or hard links. PDB files and DLLs are excluded.
+
+The Windows package is built with `/zeroConfigurationSupport`, so XML configuration files are compiled in and are not required in the archive. The built-in ImageMagick open policy behavior is documented in [SECURITY.md](SECURITY.md).
+
+### Windows verification
+
+The build extracts the package into a clean directory and verifies:
+
+- `magick.exe` exists at the package root and every packaged executable runs `-version` without missing DLLs or external configuration.
+- `magick.exe <subcommand>` works (`magick.exe identify` is tested).
+- `magick.exe -version` reports the expected quantum configuration and the `heic`, `jxl`, `lcms`, `raw`, and `jp2` delegates.
+- `magick.exe -list format` advertises read/write support for PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JXL, JP2, J2K, and BMP.
+- `scripts/verify/verify-formats.py` runs generated-image format, alpha, high-bit-depth, and animation tests and writes `FORMATS.json`.
+- `scripts/verify/verify-raw.py` decodes the genuine CC0 RAW fixtures and writes `RAW.json`.
+- `sRGB.icc` profile attachment/removal is exercised when the build produces that profile; the `lcms` delegate is always required.
+- `dumpbin /DEPENDENTS` reports no third-party DLL dependencies for every packaged executable, and `dumpbin /HEADERS` confirms the target PE machine type.
+- The package contains no `.dll` or `.pdb` files. `phase2-report.json` records the archive format, SHA-256, member hashes, companion executables, and test results.
+
+`scripts/imagemagick/configure-windows.ps1` and `scripts/imagemagick/build-windows.ps1` remain lower-level helpers; `build-windows-phase2.ps1` is the release path.
+
+## Testing commands
+
+Repository validation:
+
+```bash
+./scripts/validate.sh
+```
+
+Verify an already-built Linux executable without rebuilding:
+
+```bash
+mkdir -p "$PWD/tmp/verify"
+TMPDIR="$PWD/tmp/verify" \
+  python3 scripts/verify/verify-formats.py \
+  tmp/build-linux-x86_64-Q16/artifacts/imagemagick-linux-x86_64-musl-static-Q16 \
+  --work-directory "$PWD/tmp/verify" \
+  --output "$PWD/tmp/verify/FORMATS.json"
+```
+
+The same verifier runs on a Windows `magick.exe`. Set `--work-directory` to a directory on a drive with enough free space; the repository-local `tmp/` convention is recommended for local runs.
+
+## Troubleshooting
+
+- **Local disk or `/tmp` pressure:** set `BUILD_ROOT` and `TMPDIR` to a directory under `./tmp` on the same filesystem. Do not leave large Docker/build caches in the system temp directory.
+- **Checksum mismatch:** delete the cached archive under `SOURCE_CACHE` and rerun; the build refuses to proceed with a mismatched pinned archive.
+- **x265/libheif failure on Windows:** inspect `build/phase2-windows/reports` and the CMake/MSBuild output. The build requires the pinned x265 archive and the libheif patch under `patches/windows/` to apply cleanly.
+- **7-Zip unavailable:** install 7-Zip or pass `-ArchiveFormat zip` for a local build. Release packages must all use the same archive format.
+- **Windows verification failure:** inspect `FORMATS.json`, `RAW.json`, `formats-verification.txt`, `raw-verification.txt`, `dependents-*.txt`, and `phase2-report.json` under `build/phase2-windows/reports`.

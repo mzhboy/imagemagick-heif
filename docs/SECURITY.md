@@ -1,13 +1,38 @@
 # Security
 
-## Linux zero-configuration policy
+## ImageMagick policy
 
-The Linux builds use ImageMagick 7.1.2-39's upstream `--enable-zero-configuration` option. In this mode ImageMagick defines `MAGICKCORE_ZERO_CONFIGURATION_SUPPORT`, and `AcquirePolicyCache()` loads the built-in `ZeroConfigurationPolicy` from `MagickCore/policy-private.h`. That upstream policy is an empty `<policymap></policymap>`, and an external `policy.xml` is not loaded.
+This project follows ImageMagick's upstream security model rather than imposing a stricter build-specific policy. Upstream ImageMagick is open by default ("everything allowed unless denied") so that it works in containers, batch pipelines, and controlled build environments.
 
-The build reduces the available attack surface by disabling loadable modules, OpenMP, OpenCL, and external delegates such as XML, SVG, FreeType, OpenEXR, Ghostscript, and WMF. Only the codecs compiled into the executable are available: PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JPEG XL, JPEG 2000, RAW/LibRaw, and Little CMS are linked in directly. This is not a substitute for a restrictive ImageMagick policy: the current zero-configuration binaries do not enforce policy.xml resource or delegate limits, and RAW/JPEG XL/JPEG 2000 decoders process complex untrusted input.
+Both the Linux single-file builds and the Windows portable packages are compiled with ImageMagick's `--enable-zero-configuration` / `/zeroConfigurationSupport` mode. In this mode ImageMagick embeds its built-in defaults and does not load an external `policy.xml`. The Linux and Windows `magick -version` output reports the `Zero-configuration` feature, and the effective built-in policy follows the upstream empty `<policymap></policymap>` behavior. Packaging upstream license and notice files does not change that runtime behavior.
 
-The project does not add flags that disable a previously configured policy in order to make a format work. The empty policy is a documented behavior of the upstream zero-configuration build mode. Do not process untrusted input with these binaries without independent sandboxing until an embedded restrictive policy mechanism is implemented and tested.
+The Linux build additionally disables loadable coder/filter modules, OpenMP, OpenCL, and external delegates such as XML, SVG, FreeType, OpenEXR, Ghostscript, and WMF. Only statically linked codecs and delegates are available. The Windows build follows ImageMagick's maintained static dependency build and uses static runtime libraries; every executable in the portable package is checked for third-party DLL dependencies.
 
-## Release review
+The Windows package does not include a restrictive `policy.xml` because a zero-configuration binary would not load it. Users who need a custom policy for a deployment should build or configure ImageMagick with external policy loading enabled, or run the supplied executable inside an appropriate sandbox.
 
-ImageMagick policy resources, delegate configuration, and verification reports must be reviewed before a release is advertised as safe for untrusted input.
+## Untrusted input
+
+The default open policy is intended for trusted or controlled environments. Processing untrusted images should be isolated with operating-system sandboxing, resource limits, and, when required, a separately built ImageMagick with an appropriate restrictive policy. This is a deployment responsibility and is not a mandatory release gate for these upstream-default builds.
+
+External command delegates are not required by the verified feature set. On Linux they are disabled at compile time. On Windows, the build follows upstream optional dependency configuration, but PDF/PostScript/SVG and similar external-resource formats are not claimed or release-gated. Do not rely on an external helper executable being installed for any verified format.
+
+## Vulnerability reporting
+
+Report vulnerabilities in the build automation, packaging, or release workflow through this repository's GitHub Security Advisory page rather than a public issue. Report vulnerabilities in ImageMagick itself or in pinned third-party libraries to the corresponding upstream project; include the ImageMagick version (`7.1.2-39`) and the affected platform/quantum artifact when relevant.
+
+Please include a minimal reproduction, the affected artifact name, and whether the issue occurs with a trusted local file or untrusted input. Do not include secrets or private user images in a report.
+
+## Security update process
+
+When an upstream ImageMagick or dependency security fix is published:
+
+1. Update the pinned source revision and SHA-256 values in the manifests.
+2. Rebuild the affected target matrix.
+3. Re-run static-link, no-debug, isolated execution, format, ICC, and RAW verification.
+4. Publish a new release tag and updated fixed-name assets once all 12 targets pass.
+
+The project does not promise automatic updates. Dependency update workflows must preserve pinned sources and checksums, and an update is not considered releasable until the full build and verification matrix passes.
+
+## Release verification
+
+Release gates check the actual built artifacts: Linux executables are fully static ELF files, Windows packages are extracted and tested in an isolated directory, all packaged executables have no third-party DLL dependencies, and neither format includes PDB or debug files. No separate security-review gate is required when the build follows upstream ImageMagick defaults and the open-policy behavior is documented as above.
