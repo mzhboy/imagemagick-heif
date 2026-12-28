@@ -214,38 +214,50 @@ function Add-X265ToImageMagickBuild {
     }
 
     $projectPath = $heifProjects[0].FullName
-    $projectText = Get-Content $projectPath -Raw
-    if ($projectText -notmatch 'encoder_x265\.cc') {
-        $document = New-Object System.Xml.XmlDocument
-        $document.PreserveWhitespace = $true
-        $document.Load($projectPath)
+    $document = New-Object System.Xml.XmlDocument
+    $document.PreserveWhitespace = $true
+    $document.Load($projectPath)
+
+    if ((Get-Content $projectPath -Raw) -notmatch 'encoder_x265\.cc') {
         $registrySource = $document.SelectSingleNode("//*[local-name()='ClCompile' and contains(@Include, 'plugin_registry.cc')]")
         if ($null -eq $registrySource) { throw "Could not find plugin_registry.cc in $projectPath" }
 
         $encoderItem = $document.CreateElement('ClCompile', $registrySource.NamespaceURI)
         $encoderItem.SetAttribute('Include', $encoderSource)
         [void]$registrySource.ParentNode.AppendChild($encoderItem)
-        $document.Save($projectPath)
     }
 
-    $escapedIncludeSource = [Security.SecurityElement]::Escape($X265.SourceDirectory)
-    $escapedIncludeBuild = [Security.SecurityElement]::Escape($X265.BuildDirectory)
-    $escapedLibrary = [Security.SecurityElement]::Escape($X265.Library)
-    $propsPath = Join-Path $workspace 'Directory.Build.props'
-    $props = @"
-<Project>
-  <ItemDefinitionGroup>
-    <ClCompile>
-      <PreprocessorDefinitions>IMAGEMAGICK_ENABLE_X265=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$escapedIncludeSource;$escapedIncludeBuild;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-    <Link>
-      <AdditionalDependencies>$escapedLibrary;%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
-  </ItemDefinitionGroup>
-</Project>
-"@
-    Set-Content -Path $propsPath -Value $props -Encoding utf8
+    $compileSettings = @($document.SelectNodes("//*[local-name()='ItemDefinitionGroup']/*[local-name()='ClCompile']"))
+    if ($compileSettings.Count -eq 0) { throw "No ClCompile settings were found in $projectPath" }
+    foreach ($compileSetting in $compileSettings) {
+        $includeNode = $compileSetting.SelectSingleNode("./*[local-name()='AdditionalIncludeDirectories']")
+        if ($null -eq $includeNode) {
+            $includeNode = $document.CreateElement('AdditionalIncludeDirectories', $compileSetting.NamespaceURI)
+            [void]$compileSetting.AppendChild($includeNode)
+        }
+        $includeDirectories = $includeNode.InnerText.TrimEnd(';')
+        if ($includeDirectories -ne '') { $includeDirectories += ';' }
+        $includeNode.InnerText = "$includeDirectories$($X265.SourceDirectory);$($X265.BuildDirectory)"
+
+        $defineNode = $compileSetting.SelectSingleNode("./*[local-name()='PreprocessorDefinitions']")
+        if ($null -eq $defineNode) {
+            $defineNode = $document.CreateElement('PreprocessorDefinitions', $compileSetting.NamespaceURI)
+            [void]$compileSetting.AppendChild($defineNode)
+        }
+        $definitions = $defineNode.InnerText.TrimEnd(';')
+        if ($definitions -ne '') { $definitions += ';' }
+        $defineNode.InnerText = "${definitions}IMAGEMAGICK_ENABLE_X265=1"
+    }
+    $document.Save($projectPath)
+}
+
+function Register-X265PreBuildLibrary {
+    param([Parameter(Mandatory = $true)]$X265)
+
+    $artifactLibDirectory = Join-Path $workspace 'Artifacts\lib'
+    New-Item -ItemType Directory -Force -Path $artifactLibDirectory | Out-Null
+    Copy-Item $X265.Library (Join-Path $artifactLibDirectory 'x265-static.lib') -Force
+    Set-Content -Path (Join-Path $workspace 'Artifacts\pre-build-libs.txt') -Value 'x265-static.lib'
 }
 
 $imageMagickDirectory = Join-Path $workspace 'ImageMagick'
@@ -265,6 +277,7 @@ $vsDevCmd = Get-VisualStudioTool
 $vsVersion = Get-VisualStudioVersion $vsDevCmd
 $x265Platform = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
 $x265 = Build-X265 $vsVersion $x265Platform $x265Source
+Register-X265PreBuildLibrary $x265
 
 $configure = Join-Path $workspace 'Configure\Configure.Release.x64.exe'
 if ($Architecture -eq 'ARM64') {
