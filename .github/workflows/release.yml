@@ -17,6 +17,9 @@ on:
 permissions:
   contents: write
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   foundation:
     runs-on: ubuntu-latest
