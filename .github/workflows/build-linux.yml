@@ -49,7 +49,7 @@ jobs:
         with:
           ref: main
       - name: Install musl build dependencies
-        shell: bash
+        shell: sh
         run: |
           set -euo pipefail
           apk add --no-cache \
