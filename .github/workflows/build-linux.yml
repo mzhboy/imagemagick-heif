@@ -70,11 +70,51 @@ jobs:
             libwebp-dev \
             libwebp-static \
             make \
+            ninja \
             pkgconf \
             python3 \
             tiff-dev \
             zlib-dev \
             zlib-static
+      - name: Build static TIFF and Zstandard dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$GITHUB_WORKSPACE/build/phase2-dependencies"
+          mkdir -p "$prefix/src" "$prefix/install"
+          curl --fail --location --retry 3 --output "$prefix/src/tiff.tar.gz" \
+            https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz
+          curl --fail --location --retry 3 --output "$prefix/src/zstd.tar.gz" \
+            https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+          tar -xzf "$prefix/src/tiff.tar.gz" -C "$prefix/src"
+          tar -xzf "$prefix/src/zstd.tar.gz" -C "$prefix/src"
+          cmake -S "$prefix/src/zstd-1.5.7/build/cmake" -B "$prefix/zstd-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$prefix/install" \
+            -DZSTD_BUILD_PROGRAMS=OFF \
+            -DZSTD_BUILD_TESTS=OFF \
+            -DZSTD_BUILD_SHARED=OFF \
+            -DZSTD_BUILD_STATIC=ON
+          cmake --build "$prefix/zstd-build" --parallel
+          cmake --install "$prefix/zstd-build"
+          cmake -S "$prefix/src/tiff-4.7.2" -B "$prefix/tiff-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$prefix/install" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -Dtiff-tools=OFF \
+            -Dtiff-tests=OFF \
+            -Dtiff-contrib=OFF \
+            -Dtiff-docs=OFF \
+            -Djbig=OFF \
+            -Dlzma=OFF \
+            -Dzstd=ON \
+            -DZSTD_LIBRARY="$prefix/install/lib/libzstd.a" \
+            -DZSTD_INCLUDE_DIR="$prefix/install/include"
+          cmake --build "$prefix/tiff-build" --parallel
+          cmake --install "$prefix/tiff-build"
+          echo "PKG_CONFIG_PATH=$prefix/install/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+          echo "CPPFLAGS=-I$prefix/install/include ${CPPFLAGS:-}" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$prefix/install/lib ${LDFLAGS:-}" >> "$GITHUB_ENV"
       - name: Build and verify Phase 2 target
         shell: bash
         env:
