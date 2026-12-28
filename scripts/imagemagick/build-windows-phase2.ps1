@@ -111,7 +111,7 @@ $configureArguments = @(
     $quantumArgument,
     $hdriArgument
 )
-Invoke-Native $configure $configureArguments
+Invoke-Native $configure $configureArguments (Join-Path $workspace 'Configure')
 
 $solutionPath = Join-Path $workspace $solution
 if (-not (Test-Path $solutionPath)) { throw "Configure did not generate $solution" }
