@@ -1,0 +1,24 @@
+schema_version: 1
+project: imagemagick-static
+upstream:
+  repository: https://github.com/ImageMagick/ImageMagick
+  version: 7.1.2-39
+  ref: 7.1.2-39
+  source_sha256: null
+  source_sha256_verified: false
+  provenance_note: Version observed in the local portable ImageMagick fixtures. Replace with the verified source archive checksum before a release.
+build:
+  configure:
+    - --enable-static
+    - --disable-shared
+    - --without-modules
+  variants:
+    - name: Q8
+      quantum_depth: 8
+      hdri: false
+    - name: Q16
+      quantum_depth: 16
+      hdri: false
+    - name: Q16-HDRI
+      quantum_depth: 16
+      hdri: true

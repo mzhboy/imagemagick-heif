@@ -1,0 +1,19 @@
+schema_version: 1
+release:
+  debug_info: false
+  lto: optional
+  reproducible: target
+linux:
+  cflags: -O2 -g0
+  cxxflags: -O2 -g0
+  configure:
+    - --enable-static
+    - --disable-shared
+    - --without-modules
+  linker_requirements:
+    - static-third-party-dependencies
+    - no-dynamic-loader
+windows:
+  configuration: Release
+  runtime_library: MultiThreaded
+  pdb_distribution: false

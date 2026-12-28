@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/imagemagick-static/manifest.schema.json",
+  "type": "object",
+  "required": ["project", "schema_version", "imagemagick", "release", "artifacts"],
+  "properties": {
+    "project": {"const": "imagemagick-static"},
+    "schema_version": {"type": "integer", "const": 1},
+    "imagemagick": {"type": "object", "required": ["version"]},
+    "x265": {"type": "object"},
+    "release": {"type": "object", "required": ["tag", "timestamp", "prerelease"]},
+    "artifacts": {"type": "object", "additionalProperties": {"type": "object", "required": ["filename", "sha256", "tested"]}}
+  }
+}

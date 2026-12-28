@@ -1,0 +1,70 @@
+schema_version: 1
+capability_values:
+  - read
+  - write
+  - read-write
+  - read-only
+  - write-only
+  - unsupported
+  - external-resource
+formats:
+  JPEG:
+    priority: required
+    dependency: libjpeg-turbo
+    expected: read-write
+    status: planned
+  PNG:
+    priority: required
+    dependency: libpng
+    expected: read-write
+    status: planned
+  TIFF:
+    priority: required
+    dependency: libtiff
+    expected: read-write
+    status: planned
+  GIF:
+    priority: required
+    dependency: giflib
+    expected: read-write
+    status: planned
+  WebP:
+    priority: required
+    dependency: libwebp
+    expected: read-write
+    status: planned
+  AVIF:
+    priority: required
+    dependency: libheif
+    expected: read-write
+    status: planned
+  HEIC:
+    priority: required
+    dependency: libheif
+    expected: read-write
+    status: planned
+  HEIF:
+    priority: required
+    dependency: libheif
+    expected: read-write
+    status: planned
+  JXL:
+    priority: required
+    dependency: libjxl
+    expected: read-write
+    status: planned
+  BMP:
+    priority: common
+    dependency: imagemagick
+    expected: read-write
+    status: planned
+  SVG:
+    priority: common
+    dependency: librsvg
+    expected: external-resource
+    status: planned
+  RAW:
+    priority: important
+    dependency: libraw
+    expected: read-only
+    status: planned

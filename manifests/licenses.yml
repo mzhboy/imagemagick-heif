@@ -1,0 +1,16 @@
+schema_version: 1
+project_license: MIT
+dependencies:
+  imagemagick: Apache-2.0
+  zlib: Zlib
+  libjpeg-turbo: IJG AND BSD-3-Clause AND Zlib
+  libpng: libpng AND Zlib
+  libtiff: libtiff
+  libwebp: BSD-3-Clause
+  libde265: LGPL-3.0-or-later AND MIT
+  libheif: LGPL-3.0-only AND MIT
+  x265: GPL-2.0-or-later
+  lcms2: MIT
+  libjxl: BSD-3-Clause
+  libraw: LGPL-2.1-or-later OR CDDL-1.0
+note: License declarations are inventory metadata and must be checked against each source release before redistribution.

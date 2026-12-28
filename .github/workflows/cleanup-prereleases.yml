@@ -1,0 +1,13 @@
+name: Cleanup prereleases
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Prerelease cleanup will be enabled with the release implementation phase.'

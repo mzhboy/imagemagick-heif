@@ -1,0 +1,19 @@
+name: Check upstream
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate repository foundation
+        run: ./scripts/validate.sh
+      - name: Report tracked ImageMagick revision
+        run: awk '$1 == "version:" { print "ImageMagick " $2; exit }' manifests/imagemagick.yml

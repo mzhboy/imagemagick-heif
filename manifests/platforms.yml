@@ -1,0 +1,51 @@
+schema_version: 1
+platforms:
+  - id: linux-x86_64-musl
+    os: linux
+    architecture: x86_64
+    libc: musl
+    runner: ubuntu-24.04
+    target_triple: x86_64-linux-musl
+  - id: linux-arm64-musl
+    os: linux
+    architecture: arm64
+    libc: musl
+    runner: ubuntu-24.04-arm
+    target_triple: aarch64-linux-musl
+  - id: windows-x86_64
+    os: windows
+    architecture: x86_64
+    toolchain: msvc
+    runner: windows-2025
+    target_arch: x64
+  - id: windows-arm64
+    os: windows
+    architecture: arm64
+    toolchain: msvc
+    runner: windows-2025
+    target_arch: ARM64
+matrix:
+  - platform: linux-x86_64-musl
+    quantum: Q8
+  - platform: linux-x86_64-musl
+    quantum: Q16
+  - platform: linux-x86_64-musl
+    quantum: Q16-HDRI
+  - platform: linux-arm64-musl
+    quantum: Q8
+  - platform: linux-arm64-musl
+    quantum: Q16
+  - platform: linux-arm64-musl
+    quantum: Q16-HDRI
+  - platform: windows-x86_64
+    quantum: Q8
+  - platform: windows-x86_64
+    quantum: Q16
+  - platform: windows-x86_64
+    quantum: Q16-HDRI
+  - platform: windows-arm64
+    quantum: Q8
+  - platform: windows-arm64
+    quantum: Q16
+  - platform: windows-arm64
+    quantum: Q16-HDRI

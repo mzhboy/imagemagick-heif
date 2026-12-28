@@ -1,0 +1,35 @@
+name: Build Linux musl
+
+on:
+  workflow_dispatch:
+    inputs:
+      imagemagick_ref:
+        description: ImageMagick source tag or commit
+        required: true
+        default: 7.1.2-39
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x86_64-musl, linux-arm64-musl]
+        quantum: [Q8, Q16, Q16-HDRI]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate target metadata
+        run: ./scripts/validate.sh
+      - name: Record planned target
+        run: |
+          mkdir -p build/reports
+          printf '{"platform":"%s","quantum":"%s","status":"phase-1-foundation"}\n' \
+            '${{ matrix.platform }}' '${{ matrix.quantum }}' > "build/reports/${{ matrix.platform }}-${{ matrix.quantum }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-foundation-${{ matrix.platform }}-${{ matrix.quantum }}
+          path: build/reports/*.json

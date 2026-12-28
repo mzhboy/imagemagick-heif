@@ -10,7 +10,6 @@
 # Editor and agent state
 .codex/
 .agents/
-PROJECT_SPEC.md
 
 # Miscellaneous build files
 *.o
@@ -18,10 +17,11 @@ PROJECT_SPEC.md
 *.la
 *.log
 *.cache
+__pycache__/
+*.py[cod]
 
 # Legacy and generated build files
 /target/
 **/*.rs.bk
 
-# sample images
-/sample/
+# sample images are tracked fixtures

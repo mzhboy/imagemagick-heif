@@ -1,0 +1,37 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      imagemagick_ref:
+        description: ImageMagick source tag or commit
+        required: true
+        default: 7.1.2-39
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-x86_64, windows-arm64]
+        quantum: [Q8, Q16, Q16-HDRI]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate target metadata
+        shell: bash
+        run: ./scripts/validate.sh
+      - name: Record planned target
+        shell: bash
+        run: |
+          mkdir -p build/reports
+          printf '{"platform":"%s","quantum":"%s","status":"phase-1-foundation"}\n' \
+            '${{ matrix.platform }}' '${{ matrix.quantum }}' > "build/reports/${{ matrix.platform }}-${{ matrix.quantum }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-foundation-${{ matrix.platform }}-${{ matrix.quantum }}
+          path: build/reports/*.json

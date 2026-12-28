@@ -1,0 +1,34 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Release classification
+        required: true
+        type: choice
+        options: [prerelease, stable]
+      publish:
+        description: Publish the GitHub Release
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate repository foundation
+        run: ./scripts/validate.sh
+      - name: Generate unique build tag
+        id: tag
+        run: echo "tag=$(./scripts/release/generate-release-tag.sh)" >> "$GITHUB_OUTPUT"
+      - name: Publish gate
+        if: ${{ inputs.publish }}
+        run: |
+          echo "Release publishing is enabled for ${{ steps.tag.outputs.tag }}"
+          echo "The release job remains gated until the complete build and test matrix is implemented."
