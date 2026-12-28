@@ -7,6 +7,7 @@ import argparse
 import json
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -14,22 +15,80 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--require",
+        choices=("AVIF", "HEIC", "HEIF", "JXL", "WEBP"),
+        action="append",
+        default=[],
+        help="Fail unless this format passes both a write and read test. May be repeated.",
+    )
     args = parser.parse_args()
     result = subprocess.run([str(args.binary), "-list", "format"], text=True, capture_output=True)
     if result.returncode:
         raise SystemExit(result.stderr.strip() or "magick -list format failed")
     names = {"AVIF": False, "HEIC": False, "HEIF": False, "JXL": False, "WEBP": False}
+    advertised = {name: {"read": False, "write": False} for name in names}
     for line in result.stdout.splitlines():
-        format_name = line.strip().split(None, 1)[0].rstrip("*") if line.strip() else ""
+        fields = line.strip().split()
+        format_name = fields[0].rstrip("*") if fields else ""
         for name in names:
             if re.fullmatch(name, format_name, flags=re.IGNORECASE):
                 names[name] = True
-    report = {"binary": str(args.binary), "advertised_formats": names, "capability_note": "Read/write capability requires fixture tests."}
+                flags = fields[1] if len(fields) > 1 else ""
+                advertised[name] = {"read": "r" in flags, "write": "w" in flags}
+
+    actual = {}
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "source.png"
+        fixture = subprocess.run(
+            [str(args.binary), "-size", "32x32", "gradient:red-blue", str(source)],
+            text=True,
+            capture_output=True,
+        )
+        if fixture.returncode:
+            raise SystemExit(fixture.stderr.strip() or "Could not create codec fixture")
+        for name in names:
+            extension = name.lower()
+            output = root / f"output.{extension}"
+            written = subprocess.run(
+                [str(args.binary), str(source), str(output)],
+                text=True,
+                capture_output=True,
+            )
+            identified = None
+            if written.returncode == 0 and output.is_file():
+                identified = subprocess.run(
+                    [str(args.binary), "identify", "-format", "%m", str(output)],
+                    text=True,
+                    capture_output=True,
+                )
+            actual_format = identified.stdout.strip().upper() if identified is not None else ""
+            accepted_formats = {"HEIC", "HEIF"} if name in {"HEIC", "HEIF"} else {name}
+            actual[name] = {
+                "write": identified is not None and identified.returncode == 0 and actual_format in accepted_formats,
+                "read": identified is not None and identified.returncode == 0 and actual_format in accepted_formats,
+                "identified_format": actual_format or None,
+                "write_detail": (written.stdout + written.stderr).strip(),
+                "read_detail": "" if identified is None else (identified.stdout + identified.stderr).strip(),
+            }
+
+    report = {
+        "binary": str(args.binary),
+        "advertised_formats": names,
+        "advertised_capabilities": advertised,
+        "actual_capabilities": actual,
+    }
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
+    failed = [
+        name
+        for name in args.require
+        if not actual[name]["write"] or not actual[name]["read"]
+    ]
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

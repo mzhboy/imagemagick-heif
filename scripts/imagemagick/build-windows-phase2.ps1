@@ -74,6 +74,180 @@ function Invoke-VsCommand {
     }
 }
 
+function Get-X265ManifestValue {
+    param([Parameter(Mandatory = $true)][string]$Name)
+
+    $manifestPath = Join-Path $repositoryRoot 'manifests\dependencies.yml'
+    $lines = @(Get-Content $manifestPath)
+    $start = [Array]::IndexOf($lines, '  x265:')
+    if ($start -lt 0) { throw "The x265 entry was not found in $manifestPath" }
+
+    $end = $lines.Count
+    for ($index = $start + 1; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match '^  [^ ]') {
+            $end = $index
+            break
+        }
+    }
+
+    $section = $lines[$start..($end - 1)] -join "`n"
+    $match = [regex]::Match($section, "(?m)^    ${Name}:\s*([^\r\n]+)\s*$")
+    if (-not $match.Success) { throw "The x265 entry has no $Name value" }
+    return $match.Groups[1].Value.Trim()
+}
+
+function Build-X265 {
+    param(
+        [Parameter(Mandatory = $true)][string]$VsVersion,
+        [Parameter(Mandatory = $true)][string]$Platform,
+        [Parameter(Mandatory = $true)]$Source
+    )
+
+    $version = $Source.Version
+    $buildDirectory = Join-Path $workspace 'x265-build'
+
+    $sourceDirectory = Join-Path $Source.Root 'source'
+    $versionFile = Join-Path $Source.Root 'x265Version.txt'
+    if (-not (Test-Path (Join-Path $sourceDirectory 'CMakeLists.txt'))) {
+        throw "The verified x265 archive has no CMake source tree: $sourceDirectory"
+    }
+    if (-not (Test-Path $versionFile)) { throw "x265 source has no x265Version.txt: $versionFile" }
+    $versionText = Get-Content $versionFile -Raw
+    if ($versionText -notmatch "(?m)^releasetag:\s*$([regex]::Escape($version))\s*$") {
+        throw "Expected x265 $version, but the dependency checkout reports a different release in $versionFile"
+    }
+
+    $generator = if ($VsVersion -eq 'VS2026') { 'Visual Studio 18 2026' } else { 'Visual Studio 17 2022' }
+    Invoke-Native 'cmake.exe' @(
+        '-S', $sourceDirectory,
+        '-B', $buildDirectory,
+        '-G', $generator,
+        '-A', $Platform,
+        "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+        '-DSTATIC_LINK_CRT=ON',
+        '-DENABLE_SHARED=OFF',
+        '-DENABLE_CLI=OFF',
+        '-DENABLE_ASSEMBLY=OFF',
+        '-DENABLE_HDR10_PLUS=OFF',
+        '-DENABLE_LIBVMAF=OFF'
+    )
+    Invoke-Native 'cmake.exe' @('--build', $buildDirectory, '--config', 'Release', '--parallel', "$Jobs", '--target', 'x265-static')
+
+    $libraries = @(Get-ChildItem -Path $buildDirectory -Filter 'x265-static.lib' -Recurse)
+    if ($libraries.Count -ne 1) {
+        throw "Expected one x265-static.lib, found $($libraries.Count)"
+    }
+    $generatedHeader = Join-Path $buildDirectory 'x265_config.h'
+    if (-not (Test-Path (Join-Path $sourceDirectory 'x265.h')) -or
+        -not (Test-Path $generatedHeader)) {
+        throw 'The x265 public and generated configuration headers were not found'
+    }
+
+    return [pscustomobject]@{
+        Version = $version
+        SourceDirectory = $sourceDirectory
+        BuildDirectory = $buildDirectory
+        Library = $libraries[0].FullName
+        SourceUrl = $Source.Url
+        SourceSha256 = $Source.Sha256
+    }
+}
+
+function Install-X265Source {
+    $version = Get-X265ManifestValue 'version'
+    $sourceUrl = Get-X265ManifestValue 'source_url'
+    $expectedHash = Get-X265ManifestValue 'sha256'
+    $archive = Join-Path $workspace "x265-$version.tar.gz"
+    $sourceRoot = Join-Path $dependenciesDirectory 'x265-source'
+
+    Invoke-Native 'curl.exe' @('--fail', '--location', '--retry', '3', '--output', $archive, $sourceUrl)
+    $actualHash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedHash.ToLowerInvariant()) {
+        throw "x265 $version checksum mismatch: expected $expectedHash, got $actualHash"
+    }
+
+    if (Test-Path $sourceRoot) { Remove-Item -Recurse -Force $sourceRoot }
+    New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
+    Invoke-Native 'tar.exe' @('-xzf', $archive, '-C', $sourceRoot, '--strip-components=1')
+    return [pscustomobject]@{
+        Version = $version
+        Url = $sourceUrl
+        Sha256 = $actualHash
+        Root = $sourceRoot
+    }
+}
+
+function Enable-X265InLibheifSource {
+    $patchPath = Join-Path $repositoryRoot 'patches\windows\libheif-enable-static-x265.patch'
+    if (-not (Test-Path $patchPath)) { throw "Missing libheif x265 patch: $patchPath" }
+    $patchText = Get-Content $patchPath -Raw
+    if ($patchText -notmatch 'HAVE_X265 \|\| defined\(IMAGEMAGICK_ENABLE_X265\)') {
+        throw "The libheif x265 patch does not enable the static encoder condition: $patchPath"
+    }
+
+    $registryFiles = @(Get-ChildItem -Path $dependenciesDirectory -Filter 'plugin_registry.cc' -Recurse |
+        Where-Object { (Get-Content $_.FullName -Raw) -match '#if HAVE_X265' })
+    if ($registryFiles.Count -ne 1) {
+        throw "Expected one libheif plugin_registry.cc to patch, found $($registryFiles.Count)"
+    }
+
+    $heifRoot = Split-Path (Split-Path $registryFiles[0].FullName -Parent) -Parent
+    Invoke-Native 'git.exe' @('-C', $heifRoot, 'apply', '--check', $patchPath)
+    Invoke-Native 'git.exe' @('-C', $heifRoot, 'apply', $patchPath)
+}
+
+function Add-X265ToImageMagickBuild {
+    param([Parameter(Mandatory = $true)]$X265)
+
+    $encoderCandidates = @(Get-ChildItem -Path $workspace -Filter 'encoder_x265.cc' -Recurse -ErrorAction SilentlyContinue)
+    if ($encoderCandidates.Count -ne 1) {
+        throw "Expected one libheif x265 encoder source, found $($encoderCandidates.Count)"
+    }
+    $encoderSource = $encoderCandidates[0].FullName
+
+    $projectFiles = @(Get-ChildItem -Path $workspace -Filter '*.vcxproj' -Recurse)
+    $heifProjects = @($projectFiles | Where-Object {
+        (Get-Content $_.FullName -Raw) -match 'plugin_registry\.cc'
+    })
+    if ($heifProjects.Count -ne 1) {
+        throw "Expected one libheif project containing plugin_registry.cc, found $($heifProjects.Count)"
+    }
+
+    $projectPath = $heifProjects[0].FullName
+    $projectText = Get-Content $projectPath -Raw
+    if ($projectText -notmatch 'encoder_x265\.cc') {
+        $document = New-Object System.Xml.XmlDocument
+        $document.PreserveWhitespace = $true
+        $document.Load($projectPath)
+        $registrySource = $document.SelectSingleNode("//*[local-name()='ClCompile' and contains(@Include, 'plugin_registry.cc')]")
+        if ($null -eq $registrySource) { throw "Could not find plugin_registry.cc in $projectPath" }
+
+        $encoderItem = $document.CreateElement('ClCompile', $registrySource.NamespaceURI)
+        $encoderItem.SetAttribute('Include', $encoderSource)
+        [void]$registrySource.ParentNode.AppendChild($encoderItem)
+        $document.Save($projectPath)
+    }
+
+    $escapedIncludeSource = [Security.SecurityElement]::Escape($X265.SourceDirectory)
+    $escapedIncludeBuild = [Security.SecurityElement]::Escape($X265.BuildDirectory)
+    $escapedLibrary = [Security.SecurityElement]::Escape($X265.Library)
+    $propsPath = Join-Path $workspace 'Directory.Build.props'
+    $props = @"
+<Project>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>IMAGEMAGICK_ENABLE_X265=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$escapedIncludeSource;$escapedIncludeBuild;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$escapedLibrary;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+</Project>
+"@
+    Set-Content -Path $propsPath -Value $props -Encoding utf8
+}
+
 $imageMagickDirectory = Join-Path $workspace 'ImageMagick'
 $dependenciesDirectory = Join-Path $workspace 'Dependencies'
 
@@ -84,6 +258,13 @@ Invoke-Native 'git' @('-C', $dependenciesDirectory, 'checkout', '--detach', $Dep
 
 Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$imageMagickDirectory\.github\build\windows\download-configure.cmd`"")
 Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$dependenciesDirectory\clone-dependencies.cmd`"") $dependenciesDirectory
+$x265Source = Install-X265Source
+Enable-X265InLibheifSource
+
+$vsDevCmd = Get-VisualStudioTool
+$vsVersion = Get-VisualStudioVersion $vsDevCmd
+$x265Platform = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
+$x265 = Build-X265 $vsVersion $x265Platform $x265Source
 
 $configure = Join-Path $workspace 'Configure\Configure.Release.x64.exe'
 if ($Architecture -eq 'ARM64') {
@@ -91,8 +272,6 @@ if ($Architecture -eq 'ARM64') {
 }
 if (-not (Test-Path $configure)) { throw "Configure executable was not downloaded: $configure" }
 
-$vsDevCmd = Get-VisualStudioTool
-$vsVersion = Get-VisualStudioVersion $vsDevCmd
 $quantumArgument = "/$Quantum"
 $hdriArgument = if ($Quantum -eq 'Q16-HDRI') { '/hdri' } else { '/noHdri' }
 $platform = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'x64' }
@@ -112,6 +291,7 @@ $configureArguments = @(
     $hdriArgument
 )
 Invoke-Native $configure $configureArguments (Join-Path $workspace 'Configure')
+Add-X265ToImageMagickBuild $x265
 
 $solutionPath = Join-Path $workspace $solution
 if (-not (Test-Path $solutionPath)) { throw "Configure did not generate $solution" }
@@ -128,6 +308,8 @@ $pdbFiles = @(Get-ChildItem -Path $artifactRoot -Filter '*.pdb' -Recurse -ErrorA
 if ($pdbFiles.Count -gt 0) {
     $pdbFiles | Remove-Item -Force
 }
+$pdbPresent = @(Get-ChildItem -Path $artifactRoot -Filter '*.pdb' -Recurse -ErrorAction SilentlyContinue).Count -gt 0
+if ($pdbPresent) { throw 'PDB files remain in the artifact tree after cleanup' }
 
 $outputPrefix = "imagemagick-windows-$($Architecture.ToLowerInvariant())-static-$Quantum"
 $artifact = Join-Path $artifactDirectory "$outputPrefix.exe"
@@ -144,14 +326,25 @@ Push-Location $testDirectory
 try {
     & $isolatedBinary -version | Tee-Object -FilePath (Join-Path $reportDirectory 'version.txt')
     if ($LASTEXITCODE -ne 0) { throw 'magick -version failed' }
-    & $isolatedBinary -list format | Tee-Object -FilePath (Join-Path $reportDirectory 'formats.txt')
+    $formatListing = & $isolatedBinary -list format
     if ($LASTEXITCODE -ne 0) { throw 'magick -list format failed' }
+    $formatListing | Tee-Object -FilePath (Join-Path $reportDirectory 'formats.txt') | Out-Null
+    foreach ($format in @('AVIF', 'HEIC', 'HEIF')) {
+        $formatLine = $formatListing | Where-Object { $_ -match "(?i)^\s*$format\*?\s+rw[+\-]" } | Select-Object -First 1
+        if (-not $formatLine) { throw "$format is not advertised with both read and write support" }
+    }
     & $isolatedBinary input.png output.jpg
     if ($LASTEXITCODE -ne 0) { throw 'JPEG write failed' }
     & $isolatedBinary input.png output.webp
     if ($LASTEXITCODE -ne 0) { throw 'WebP write failed' }
     & $isolatedBinary input.png output.tif
     if ($LASTEXITCODE -ne 0) { throw 'TIFF write failed' }
+    foreach ($format in @('heic', 'heif', 'avif')) {
+        & $isolatedBinary input.png "output.$format"
+        if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) write failed" }
+        & $isolatedBinary "output.$format" "verify-$format.png"
+        if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) read failed" }
+    }
     & $isolatedBinary output.jpg verify.jpg
     if ($LASTEXITCODE -ne 0) { throw 'JPEG read failed' }
     & $isolatedBinary output.webp verify.webp
@@ -183,7 +376,7 @@ $report = [ordered]@{
         filename = [IO.Path]::GetFileName($artifact)
         sha256 = $hash
         static_runtime = $true
-        pdb_present = ($pdbFiles.Count -gt 0)
+        pdb_present = $pdbPresent
     }
     tests = [ordered]@{
         version = $true
@@ -191,6 +384,13 @@ $report = [ordered]@{
         jpeg_read_write = $true
         webp_read_write = $true
         tiff_read_write = $true
+        avif_read_write = $true
+        heic_read_write = $true
+        heif_read_write = $true
+        x265_version = $x265.Version
+        x265_source_url = $x265.SourceUrl
+        x265_source_sha256 = $x265.SourceSha256
+        x265_patch_sha256 = (Get-FileHash -Algorithm SHA256 (Join-Path $repositoryRoot 'patches\windows\libheif-enable-static-x265.patch')).Hash.ToLowerInvariant()
         isolated_directory = $true
         third_party_dlls = $true
     }

@@ -22,7 +22,14 @@ The first phase does not claim that every optional codec is linked. The dependen
 
 Windows uses a separate CMake and MSVC entry point because ImageMagick's Windows build system and runtime library settings differ from the Unix build.
 
+The Windows phase-2 entry point downloads and verifies the pinned x265 source, builds `x265-static.lib` with the static MSVC runtime, and adds libheif's upstream `encoder_x265.cc` to the generated ImageMagick solution. The build fails if x265 is missing, the checksum is wrong, or HEIC, HEIF, and AVIF cannot each be written and read from an isolated directory. This is required because the ImageMagick-maintained Windows HEIF configuration does not include x265 by default.
+
+The resulting binary is expected to report `rw+` for `AVIF`, `HEIC`, and `HEIF` in `magick -list format`. A line showing `r--` is a failed Windows codec build even when the compile job itself succeeds.
+
 ```powershell
 .\scripts\imagemagick\configure-windows.ps1 -Source C:\src\ImageMagick -BuildDirectory build\windows-Q16 -Quantum Q16
 .\scripts\imagemagick\build-windows.ps1 -BuildDirectory build\windows-Q16 -Prefix build\prefix
+
+# ImageMagick's maintained Windows dependency checkout with static HEIC/HEIF encoding
+.\scripts\imagemagick\build-windows-phase2.ps1 -Architecture x64 -Quantum Q16
 ```
