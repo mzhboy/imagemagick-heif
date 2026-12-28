@@ -40,3 +40,27 @@ jobs:
         with:
           name: windows-foundation-${{ matrix.platform }}-${{ matrix.quantum }}
           path: build/reports/*.json
+
+  phase2-q16-x64:
+    name: Phase 2 Windows x86_64 Q16
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Build and verify Phase 2 target
+        shell: pwsh
+        env:
+          IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
+        run: |
+          ./scripts/imagemagick/build-windows-phase2.ps1 `
+            -ImageMagickRef $env:IMAGEMAGICK_REF `
+            -Architecture x64 `
+            -Quantum Q16
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imagemagick-windows-x86_64-static-Q16
+          path: |
+            build/phase2-windows/artifacts/*
+            build/phase2-windows/reports/*
