@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: main
       - name: Validate repository foundation
         run: ./scripts/validate.sh
       - name: Download all build artifacts

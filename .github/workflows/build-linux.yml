@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: main
       - name: Validate target metadata
         run: ./scripts/validate.sh
       - name: Build and verify Linux static target

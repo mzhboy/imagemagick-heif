@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: main
       - name: Download Linux build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -73,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: main
       - name: Download Windows build artifacts
         uses: actions/download-artifact@v4
         with:
