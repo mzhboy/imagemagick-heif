@@ -27,6 +27,18 @@ for command_name in apk curl tar cmake make gcc g++ file readelf strip python3; 
 done
 
 mkdir -p "$build_root" "$artifact_directory" "$report_directory"
+toolchain_directory="$build_root/toolchain"
+mkdir -p "$toolchain_directory"
+cat > "$toolchain_directory/gcc-static" <<'EOF'
+#!/bin/sh
+exec gcc -static "$@"
+EOF
+cat > "$toolchain_directory/gxx-static" <<'EOF'
+#!/bin/sh
+exec g++ -static "$@"
+EOF
+chmod +x "$toolchain_directory/gcc-static" "$toolchain_directory/gxx-static"
+
 archive="$build_root/ImageMagick-${imagemagick_ref}.tar.gz"
 source_url="https://github.com/ImageMagick/ImageMagick/archive/refs/tags/${imagemagick_ref}.tar.gz"
 if [[ ! -f "$archive" ]]; then
@@ -44,10 +56,10 @@ mkdir -p "$prefix_directory"
 export CFLAGS="${CFLAGS:--O2 -g0 -fno-pie}"
 export CXXFLAGS="${CXXFLAGS:--O2 -g0 -fno-pie}"
 export CPPFLAGS="${CPPFLAGS:-}"
-export LDFLAGS="-static -no-pie ${LDFLAGS:-}"
-export LIBS="-static ${LIBS:-}"
-export CC="${CC:-gcc -static -no-pie}"
-export CXX="${CXX:-g++ -static -no-pie}"
+export LDFLAGS="-no-pie ${LDFLAGS:-}"
+export LIBS="${LIBS:-}"
+export CC="${CC:-$toolchain_directory/gcc-static}"
+export CXX="${CXX:-$toolchain_directory/gxx-static}"
 export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-/usr/lib/pkgconfig:/usr/share/pkgconfig}"
 
 configure_args=(
