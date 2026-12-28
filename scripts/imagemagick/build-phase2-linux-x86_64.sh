@@ -41,13 +41,13 @@ tar -xzf "$archive" -C "$source_directory" --strip-components=1
 
 rm -rf "$prefix_directory"
 mkdir -p "$prefix_directory"
-export CFLAGS="${CFLAGS:--O2 -g0}"
-export CXXFLAGS="${CXXFLAGS:--O2 -g0}"
+export CFLAGS="${CFLAGS:--O2 -g0 -fno-pie}"
+export CXXFLAGS="${CXXFLAGS:--O2 -g0 -fno-pie}"
 export CPPFLAGS="${CPPFLAGS:-}"
-export LDFLAGS="-static ${LDFLAGS:-}"
+export LDFLAGS="-static -no-pie ${LDFLAGS:-}"
 export LIBS="-static ${LIBS:-}"
-export CC="${CC:-gcc -static}"
-export CXX="${CXX:-g++ -static}"
+export CC="${CC:-gcc -static -no-pie}"
+export CXX="${CXX:-g++ -static -no-pie}"
 export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-/usr/lib/pkgconfig:/usr/share/pkgconfig}"
 
 configure_args=(
@@ -58,6 +58,7 @@ configure_args=(
   --disable-openmp
   --disable-opencl
   --disable-dependency-tracking
+  --with-gcc-arch=x86-64
   --with-quantum-depth=16
   --disable-hdri
   --with-jpeg=yes
