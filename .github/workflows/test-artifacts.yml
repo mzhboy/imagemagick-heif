@@ -1,23 +1,98 @@
 name: Test artifacts
 
 on:
-  workflow_dispatch:
   workflow_run:
     workflows: [Build Linux musl, Build Windows]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Workflow run ID containing the build artifacts
+        required: true
+        type: string
+      workflow_name:
+        description: Workflow that produced the artifacts
+        required: true
+        type: choice
+        options: [Build Linux musl, Build Windows]
 
 permissions:
   contents: read
+  actions: read
 
 env:
   GIT_DEFAULT_HASH: sha256
 
 jobs:
-  manifest:
-    runs-on: ubuntu-latest
+  linux:
+    name: Re-test Linux ${{ matrix.target_arch }} artifacts
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.workflow_name == 'Build Linux musl') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'Build Linux musl') }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target_arch: x86_64
+            runner: ubuntu-24.04
+          - target_arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
-      - name: Validate test entry points
-        run: ./scripts/validate.sh
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Download Linux build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: imagemagick-linux-${{ matrix.target_arch }}-musl-static-*
+          path: downloaded
+          merge-multiple: false
+          run-id: ${{ github.event.workflow_run.id || inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Re-test downloaded Linux binaries
+        run: ./scripts/verify/verify-linux-artifacts.sh downloaded "${{ matrix.target_arch }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retest-linux-${{ matrix.target_arch }}
+          if-no-files-found: warn
+          path: |
+            downloaded/*/retest-*.json
+
+  windows:
+    name: Re-test Windows ${{ matrix.target_arch }} artifacts
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.workflow_name == 'Build Windows') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'Build Windows') }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target_arch: x86_64
+            runner: windows-2025
+          - target_arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Download Windows build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: imagemagick-windows-${{ matrix.target_arch }}-static-*
+          path: downloaded
+          merge-multiple: false
+          run-id: ${{ github.event.workflow_run.id || inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Re-test downloaded Windows packages
+        shell: pwsh
+        run: |
+          ./scripts/verify/verify-windows-artifacts.ps1 `
+            -ArtifactsRoot "$PWD/downloaded" `
+            -TargetArchitecture ${{ matrix.target_arch }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retest-windows-${{ matrix.target_arch }}
+          if-no-files-found: warn
+          path: |
+            downloaded/retest-summary.json
+            downloaded/*/retest-*.json

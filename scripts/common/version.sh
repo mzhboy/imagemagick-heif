@@ -10,13 +10,21 @@ imagemagick_version() {
   awk '$1 == "version:" { print $2; exit }' "$repository_root/manifests/imagemagick.yml"
 }
 
+x265_version() {
+  awk '
+    /^  x265:$/ { in_x265 = 1; next }
+    in_x265 && /^  [^ ]/ { exit }
+    in_x265 && $1 == "version:" { print $2; exit }
+  ' "$repository_root/manifests/dependencies.yml"
+}
+
 utc_timestamp() {
   date -u '+%Y%m%dT%H%M%SZ'
 }
 
 release_tag() {
   local version="${IMAGEMAGICK_VERSION:-$(imagemagick_version)}"
-  local x265_version="${X265_VERSION:-4.4}"
+  local x265_version="${X265_VERSION:-$(x265_version)}"
   local run_number="${GITHUB_RUN_NUMBER:-local}"
   local run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
   local run_id="${GITHUB_RUN_ID:-local}"

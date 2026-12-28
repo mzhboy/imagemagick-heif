@@ -4,20 +4,13 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-[[ "$#" -eq 1 ]] || { printf 'Usage: %s OUTPUT\n' "$0" >&2; exit 2; }
+[[ "$#" -ge 1 && "$#" -le 2 ]] || { printf 'Usage: %s OUTPUT [TAG]\n' "$0" >&2; exit 2; }
+script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 output="$1"
-mkdir -p "$(dirname "$output")"
-cat >"$output" <<'JSON'
-{
-  "spdxVersion": "SPDX-2.3",
-  "dataLicense": "CC0-1.0",
-  "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "imagemagick-static-foundation",
-  "documentNamespace": "https://github.com/imagemagick-static/imagemagick-static/sbom/foundation",
-  "creationInfo": {
-    "creators": ["Tool: imagemagick-static/scripts/release/generate-sbom.sh"]
-  },
-  "packages": []
-}
-JSON
+shift
+args=("$output")
+if [[ "$#" -eq 1 ]]; then
+  args+=(--tag "$1")
+fi
+python3 "$script_directory/generate-sbom.py" "${args[@]}"
 printf 'Wrote %s\n' "$output"

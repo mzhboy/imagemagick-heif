@@ -8,6 +8,8 @@ The repository follows [PROJECT_SPEC.md](PROJECT_SPEC.md). Linux deliverables ar
 
 Release asset stems are fixed and contain `static`:
 
+Download the published Linux executables, Windows portable packages, `SHA256SUMS`, and `manifest.json` from the repository's GitHub Releases page. Verify the downloaded assets against `SHA256SUMS` before use.
+
 - `imagemagick-linux-x86_64-musl-static-{Q8,Q16,Q16-HDRI}`
 - `imagemagick-linux-arm64-musl-static-{Q8,Q16,Q16-HDRI}`
 - `imagemagick-windows-x86_64-static-{Q8,Q16,Q16-HDRI}.7z`
@@ -62,6 +64,7 @@ cd imagemagick-windows-x86_64-static-Q16
 - ICC tests cover RGB/CMYK transformations on Linux and Little CMS delegate/profile checks on Windows. Explicit external ICC profile paths are supported without a bundled profile directory; no CMYK profile is bundled by default.
 - SVG, font/FreeType, PDF/PostScript, and other external-resource or document formats are not release-gate capabilities. Linux builds disable those external delegates.
 - Build reports include dependency provenance, `BUILDINFO.json`, `FORMATS.json`, `RAW.json`, debug-info results, and SHA-256 checksums. Windows reports also record the package member list and archive format.
+- The manual `Release` workflow builds the full 12-target matrix, validates the uploaded artifacts, assembles fixed-name assets plus `manifest.json`, `BUILDINFO.json`, `FORMATS.json`, `SBOM.spdx.json`, and `SHA256SUMS`, and can publish a dry-run artifact or a GitHub Release. The `Test artifacts` workflow re-tests actual uploaded build artifacts on matching runners.
 
 No release artifact is advertised as complete until it has passed the verification scripts against the actual uploaded artifact.
 

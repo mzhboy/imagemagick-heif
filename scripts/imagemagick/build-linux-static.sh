@@ -920,6 +920,8 @@ report = {
         "debug_info_present": bool(debug.get("debug_info_present")),
         "single_file_execution": True,
         "formats_passed": formats.get("all_required_passed"),
+        "advanced_format_tests_passed": not formats.get("advanced_failed", []),
+        "advanced_format_failures": formats.get("advanced_failed", []),
         "format_count": len(formats.get("tests", {})),
         "failed_formats": formats.get("failed", []),
         "icc_delegate": icc.get("lcms", {}).get("enabled", False),

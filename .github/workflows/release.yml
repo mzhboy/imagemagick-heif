@@ -13,27 +13,111 @@ on:
         required: true
         default: false
         type: boolean
+      imagemagick_ref:
+        description: ImageMagick source tag or commit
+        required: true
+        default: 7.1.2-39
+        type: string
+      imagemagick_source_sha256:
+        description: SHA256 for a source ref that differs from the pinned manifest
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
+  actions: read
 
 env:
   GIT_DEFAULT_HASH: sha256
 
 jobs:
-  foundation:
+  build-linux:
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      imagemagick_ref: ${{ inputs.imagemagick_ref }}
+      imagemagick_source_sha256: ${{ inputs.imagemagick_source_sha256 }}
+
+  build-windows:
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      imagemagick_ref: ${{ inputs.imagemagick_ref }}
+
+  release:
+    name: Validate matrix and assemble release
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - name: Validate repository foundation
         run: ./scripts/validate.sh
-      - name: Generate unique build tag
-        id: tag
-        run: echo "tag=$(./scripts/release/generate-release-tag.sh)" >> "$GITHUB_OUTPUT"
-      - name: Publish gate
-        if: ${{ inputs.publish }}
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: imagemagick-*
+          path: release-downloads
+          merge-multiple: false
+      - name: Ensure 7-Zip is available
         run: |
-          echo "Release publishing is enabled for ${{ steps.tag.outputs.tag }}"
-          echo "The release job remains gated until the complete build and test matrix is implemented."
+          set -euo pipefail
+          if ! command -v 7z >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y p7zip-full || sudo apt-get install -y 7zip
+          fi
+          command -v 7z >/dev/null 2>&1
+      - name: Generate unique release tag
+        id: tag
+        env:
+          IMAGEMAGICK_VERSION: ${{ inputs.imagemagick_ref }}
+        run: |
+          set -euo pipefail
+          tag="$(./scripts/release/generate-release-tag.sh)"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            printf 'Release tag already exists: %s\n' "$tag" >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'Generated release tag: %s\n' "$tag"
+      - name: Validate artifacts and assemble release directory
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          IMAGEMAGICK_VERSION: ${{ inputs.imagemagick_ref }}
+          IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
+        run: |
+          set -euo pipefail
+          x265_version="$(python3 scripts/common/dependency-manifest.py manifests/dependencies.yml x265 version)"
+          extra=()
+          if [[ "${{ inputs.release_type }}" == "prerelease" ]]; then
+            extra+=(--prerelease)
+          fi
+          python3 scripts/release/prepare-release.py \
+            --downloads-root release-downloads \
+            --output-directory release-assets \
+            --tag "$TAG" \
+            --imagemagick-version "$IMAGEMAGICK_VERSION" \
+            --imagemagick-ref "$IMAGEMAGICK_REF" \
+            --x265-version "$x265_version" \
+            --require-7z \
+            "${extra[@]}"
+      - name: Upload prepared release assets for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ steps.tag.outputs.tag }}
+          path: release-assets/*
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ "${{ inputs.release_type }}" == "prerelease" ]]; then
+            extra+=(--prerelease)
+          fi
+          ./scripts/release/publish.sh "${{ steps.tag.outputs.tag }}" "$PWD/release-assets" "${extra[@]}"

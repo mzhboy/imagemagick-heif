@@ -86,4 +86,17 @@ A release may be published only after all 12 target artifacts pass:
 
 License inventory, notices, and SPDX SBOM metadata are best-effort and do not block publication when a release otherwise passes all functional gates.
 
-The build matrices and artifact verification are implemented. Release publication in `.github/workflows/release.yml` remains gated until the release-orchestration phase is completed; do not publish a subset of the required assets or bypass a failed target.
+## Running the release workflow
+
+Dispatch `.github/workflows/release.yml` with:
+
+- `release_type`: `prerelease` or `stable`.
+- `publish`: `false` for a validated dry run that uploads the assembled release directory as a workflow artifact, or `true` to publish the GitHub Release.
+- `imagemagick_ref`: the ImageMagick upstream tag or commit to build.
+- `imagemagick_source_sha256`: optional pin when `imagemagick_ref` differs from `manifests/imagemagick.yml`.
+
+The workflow calls the Linux and Windows build workflows in the same run, downloads the resulting 12 build artifacts, and runs `scripts/release/prepare-release.py`. That script validates checksums, per-target build/format/RAW/ICC reports, Windows package members, and the common Windows archive format before assembling `release-assets/`. It generates `manifest.json`, `BUILDINFO.json`, `FORMATS.json`, `SBOM.spdx.json`, and `SHA256SUMS`, then optionally publishes the fixed-name assets with `scripts/release/publish.sh`.
+
+The separate `Test artifacts` workflow downloads the actual uploaded build artifacts from a completed Linux or Windows build run and re-tests them on matching target runners, including static-link/single-file checks for Linux and extracted-package format/RAW checks for Windows.
+
+Do not publish a subset of the required assets or bypass a failed target. A published release is immutable; fixes require a new build run and a new tag.

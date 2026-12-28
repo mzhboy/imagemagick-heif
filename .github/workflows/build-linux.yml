@@ -13,6 +13,18 @@ on:
         required: false
         default: ""
         type: string
+  workflow_call:
+    inputs:
+      imagemagick_ref:
+        description: ImageMagick source tag or commit
+        required: false
+        default: 7.1.2-39
+        type: string
+      imagemagick_source_sha256:
+        description: SHA256 for a source ref that differs from the pinned manifest
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -40,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - name: Validate target metadata
         run: ./scripts/validate.sh
       - name: Build and verify Linux static target

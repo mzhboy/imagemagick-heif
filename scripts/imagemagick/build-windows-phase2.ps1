@@ -574,7 +574,7 @@ try {
         }
         & $isolatedBinary icc-assigned.tif +profile icc icc-removed.tif
         if ($LASTEXITCODE -ne 0) { throw 'Could not remove the ICC profile' }
-        $removedProfiles = [string](& $isolatedBinary identify -format '%[profiles]' icc-removed.tif)
+        $removedProfiles = [string](& $isolatedBinary identify -format '%[profiles]' icc-removed.tif 2>$null)
         if ($LASTEXITCODE -ne 0 -or $removedProfiles -match '(?i)\bicc\b') {
             throw "The ICC profile was not removed: $removedProfiles"
         }
