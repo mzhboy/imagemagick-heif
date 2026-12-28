@@ -10,12 +10,14 @@ $ErrorActionPreference = 'Stop'
 if ($Jobs -le 0) { $Jobs = [Environment]::ProcessorCount }
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$buildRoot = Join-Path $repositoryRoot 'build\phase2-windows'
+$buildRoot = Join-Path ${env:SystemDrive} 'imagemagick-phase2'
+$outputRoot = Join-Path $repositoryRoot 'build\phase2-windows'
 $workspace = Join-Path $buildRoot 'workspace'
-$reportDirectory = Join-Path $buildRoot 'reports'
-$artifactDirectory = Join-Path $buildRoot 'artifacts'
+$reportDirectory = Join-Path $outputRoot 'reports'
+$artifactDirectory = Join-Path $outputRoot 'artifacts'
 
 if (Test-Path $buildRoot) { Remove-Item -Recurse -Force $buildRoot }
+if (Test-Path $outputRoot) { Remove-Item -Recurse -Force $outputRoot }
 New-Item -ItemType Directory -Force -Path $workspace, $reportDirectory, $artifactDirectory | Out-Null
 
 function Invoke-Native {
