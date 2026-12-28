@@ -46,6 +46,8 @@ export CXXFLAGS="${CXXFLAGS:--O2 -g0}"
 export CPPFLAGS="${CPPFLAGS:-}"
 export LDFLAGS="-static ${LDFLAGS:-}"
 export LIBS="-static ${LIBS:-}"
+export CC="${CC:-gcc -static}"
+export CXX="${CXX:-g++ -static}"
 export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-/usr/lib/pkgconfig:/usr/share/pkgconfig}"
 
 configure_args=(
@@ -82,8 +84,8 @@ pushd "$source_directory" >/dev/null
 log_info "Configuring ImageMagick ${imagemagick_ref} Q16 for Linux musl x86_64"
 ./configure "${configure_args[@]}" LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/configure.log"
 log_info "Compiling ImageMagick with $jobs jobs"
-make -j"$jobs" LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/build.log"
-make install LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/install.log"
+make -j"$jobs" V=1 LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/build.log"
+make install V=1 LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/install.log"
 popd >/dev/null
 
 binary="$prefix_directory/bin/magick"
