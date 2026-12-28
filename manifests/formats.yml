@@ -62,7 +62,7 @@ formats:
     priority: common
     dependency: imagemagick
     expected: read-write
-    status: planned
+    status: verified
   SVG:
     priority: common
     dependency: librsvg

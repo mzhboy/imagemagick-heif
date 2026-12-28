@@ -72,6 +72,11 @@ def main() -> int:
     parser.add_argument("fixtures", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--require", action="store_true", help="Fail when no RAW fixtures are present")
+    parser.add_argument(
+        "--work-directory",
+        type=Path,
+        help="Parent directory for temporary decoded files; defaults to the system temp directory.",
+    )
     args = parser.parse_args()
 
     if not args.binary.is_file():
@@ -96,7 +101,9 @@ def main() -> int:
     }
 
     failed: list[str] = []
-    with tempfile.TemporaryDirectory() as directory:
+    if args.work_directory:
+        args.work_directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.work_directory) as directory:
         work = Path(directory)
         for fixture in fixtures:
             source_ok, source_detail, source_format, source_dimensions = identify(args.binary, fixture)

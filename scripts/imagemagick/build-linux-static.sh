@@ -783,6 +783,7 @@ log_info "Verifying single-file execution"
   | tee "$report_directory/single-file-verification.txt"
 log_info "Verifying format read/write paths"
 python3 "$repository_root/scripts/verify/verify-formats.py" "$artifact" \
+  --work-directory "$temporary_directory" \
   --output "$report_directory/FORMATS.json" \
   > "$report_directory/formats-verification.txt"
 log_info "Verifying ICC color management"
@@ -796,6 +797,7 @@ lcms_profile_directory="$sources_directory/lcms2/testbed"
 log_info "Verifying genuine RAW decoding"
 python3 "$repository_root/scripts/verify/verify-raw.py" "$artifact" \
   "$repository_root/tests/fixtures/raw" \
+  --work-directory "$temporary_directory" \
   --require \
   --output "$report_directory/RAW.json" \
   > "$report_directory/raw-verification.txt"

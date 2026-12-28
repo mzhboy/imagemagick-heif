@@ -17,3 +17,8 @@ windows:
   configuration: Release
   runtime_library: MultiThreaded
   pdb_distribution: false
+  archive_format: 7z
+  allowed_archive_formats:
+    - 7z
+    - zip
+  portable_package: true

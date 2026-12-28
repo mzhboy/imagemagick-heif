@@ -3,6 +3,7 @@ param(
     [string]$DependenciesRef = '205a79e049c26d43b63a201a6db5a50ae1ef71cc',
     [ValidateSet('x64', 'ARM64')][string]$Architecture = 'x64',
     [ValidateSet('Q8', 'Q16', 'Q16-HDRI')][string]$Quantum = 'Q16',
+    [ValidateSet('7z', 'zip')][string]$ArchiveFormat = '7z',
     [int]$Jobs = 0
 )
 
@@ -39,6 +40,147 @@ function Invoke-Native {
     }
     finally {
         Pop-Location
+    }
+}
+
+function Resolve-Archiver {
+    param([Parameter(Mandatory = $true)][ValidateSet('7z', 'zip')][string]$ArchiveFormat)
+
+    if ($ArchiveFormat -eq 'zip') { return '' }
+    $command = Get-Command '7z.exe' -ErrorAction SilentlyContinue
+    if ($null -ne $command) { return $command.Source }
+
+    $candidates = @()
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles '7-Zip\7z.exe') }
+    if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} '7-Zip\7z.exe') }
+    foreach ($candidate in $candidates) {
+        if (Test-Path $candidate) { return $candidate }
+    }
+    throw '7z.exe is required when ArchiveFormat is 7z'
+}
+
+function Get-PythonInvocation {
+    $candidates = @(
+        [pscustomobject]@{ Name = 'python.exe'; Prefix = @() },
+        [pscustomobject]@{ Name = 'python3.exe'; Prefix = @() },
+        [pscustomobject]@{ Name = 'py.exe'; Prefix = @('-3') }
+    )
+    foreach ($candidate in $candidates) {
+        $command = Get-Command $candidate.Name -ErrorAction SilentlyContinue
+        if ($null -ne $command) {
+            return [pscustomobject]@{
+                Command = $command.Source
+                Prefix = @($candidate.Prefix)
+            }
+        }
+    }
+    throw 'Python 3 is required for Windows format and RAW verification'
+}
+
+function New-WindowsPortablePackage {
+    param(
+        [Parameter(Mandatory = $true)][string]$BinaryDirectory,
+        [Parameter(Mandatory = $true)][string]$ArtifactRoot,
+        [Parameter(Mandatory = $true)][string]$ImageMagickSource,
+        [Parameter(Mandatory = $true)][string]$StagingDirectory,
+        [Parameter(Mandatory = $true)][string]$OutputPath,
+        [Parameter(Mandatory = $true)][ValidateSet('7z', 'zip')][string]$ArchiveFormat,
+        [string]$SevenZipPath = ''
+    )
+
+    if (Test-Path $StagingDirectory) { Remove-Item -Recurse -Force $StagingDirectory }
+    New-Item -ItemType Directory -Force -Path $StagingDirectory | Out-Null
+
+    $executables = @(Get-ChildItem -Path $BinaryDirectory -Filter '*.exe' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    $magickExecutable = $executables | Where-Object { $_.Name -ieq 'magick.exe' } | Select-Object -First 1
+    if ($executables.Count -eq 0 -or $null -eq $magickExecutable) {
+        throw "The build did not produce magick.exe in $BinaryDirectory"
+    }
+    foreach ($executable in $executables) {
+        Copy-Item $executable.FullName (Join-Path $StagingDirectory $executable.Name) -Force
+    }
+
+    foreach ($profilePath in @(
+        (Join-Path $BinaryDirectory 'sRGB.icc'),
+        (Join-Path $ArtifactRoot 'sRGB.icc')
+    )) {
+        if (Test-Path $profilePath) {
+            Copy-Item $profilePath (Join-Path $StagingDirectory 'sRGB.icc') -Force
+            break
+        }
+    }
+
+    foreach ($licensePath in @(
+        (Join-Path $ImageMagickSource 'LICENSE'),
+        (Join-Path $ImageMagickSource 'LICENSE.md')
+    )) {
+        if (Test-Path $licensePath) {
+            Copy-Item $licensePath (Join-Path $StagingDirectory 'LICENSE.txt') -Force
+            break
+        }
+    }
+
+    foreach ($noticePath in @(
+        (Join-Path $ArtifactRoot 'NOTICE.txt'),
+        (Join-Path $ImageMagickSource 'NOTICE'),
+        (Join-Path $ImageMagickSource 'NOTICE.txt')
+    )) {
+        if (Test-Path $noticePath) {
+            Copy-Item $noticePath (Join-Path $StagingDirectory 'NOTICE.txt') -Force
+            break
+        }
+    }
+
+    foreach ($changeLogPath in @(
+        (Join-Path $ImageMagickSource 'ChangeLog.md'),
+        (Join-Path $ImageMagickSource 'ChangeLog')
+    )) {
+        if (Test-Path $changeLogPath) {
+            Copy-Item $changeLogPath (Join-Path $StagingDirectory 'ChangeLog.md') -Force
+            break
+        }
+    }
+
+    $forbiddenFiles = @(Get-ChildItem -Path $StagingDirectory -Recurse -File | Where-Object {
+        $_.Extension -ieq '.dll' -or $_.Extension -ieq '.pdb'
+    })
+    if ($forbiddenFiles.Count -gt 0) {
+        throw "Forbidden DLL or PDB files were staged: $($forbiddenFiles.FullName -join ', ')"
+    }
+
+    if (Test-Path $OutputPath) { Remove-Item -Force $OutputPath }
+    if ($ArchiveFormat -eq '7z') {
+        if ([string]::IsNullOrWhiteSpace($SevenZipPath)) {
+            throw 'The 7-Zip executable is required for 7z packaging'
+        }
+        Invoke-Native $SevenZipPath @('a', '-t7z', '-mx=9', $OutputPath, '*') $StagingDirectory
+    }
+    else {
+        Compress-Archive -Path (Join-Path $StagingDirectory '*') -DestinationPath $OutputPath -CompressionLevel Optimal -Force
+    }
+    if (-not (Test-Path $OutputPath)) {
+        throw "The Windows portable package was not created: $OutputPath"
+    }
+}
+
+function Expand-PortablePackage {
+    param(
+        [Parameter(Mandatory = $true)][string]$ArchivePath,
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [Parameter(Mandatory = $true)][ValidateSet('7z', 'zip')][string]$ArchiveFormat,
+        [string]$SevenZipPath = ''
+    )
+
+    if (Test-Path $Destination) { Remove-Item -Recurse -Force $Destination }
+    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+    if ($ArchiveFormat -eq '7z') {
+        if ([string]::IsNullOrWhiteSpace($SevenZipPath)) {
+            throw 'The 7-Zip executable is required for 7z extraction'
+        }
+        Invoke-Native $SevenZipPath @('x', '-y', "-o$Destination", $ArchivePath) $buildRoot
+    }
+    else {
+        Expand-Archive -LiteralPath $ArchivePath -DestinationPath $Destination -Force
     }
 }
 
@@ -327,16 +469,55 @@ if ($pdbPresent) { throw 'PDB files remain in the artifact tree after cleanup' }
 
 $assetArchitecture = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'x86_64' }
 $outputPrefix = "imagemagick-windows-$assetArchitecture-static-$Quantum"
-$artifact = Join-Path $artifactDirectory "$outputPrefix.exe"
-Copy-Item $binary $artifact -Force
+$archiveExtension = if ($ArchiveFormat -eq 'zip') { 'zip' } else { '7z' }
+$artifact = Join-Path $artifactDirectory "$outputPrefix.$archiveExtension"
+$sevenZipPath = Resolve-Archiver $ArchiveFormat
+$stagingDirectory = Join-Path $buildRoot 'portable'
+New-WindowsPortablePackage `
+    -BinaryDirectory (Join-Path $artifactRoot 'bin') `
+    -ArtifactRoot $artifactRoot `
+    -ImageMagickSource $imageMagickDirectory `
+    -StagingDirectory $stagingDirectory `
+    -OutputPath $artifact `
+    -ArchiveFormat $ArchiveFormat `
+    -SevenZipPath $sevenZipPath
 
-$testDirectory = Join-Path $buildRoot 'isolated-test'
-New-Item -ItemType Directory -Force -Path $testDirectory | Out-Null
-Copy-Item (Join-Path $repositoryRoot 'sample\sample-boat-800x600.png') (Join-Path $testDirectory 'input.png')
+$testDirectory = Join-Path $buildRoot 'isolated-package'
+Expand-PortablePackage `
+    -ArchivePath $artifact `
+    -Destination $testDirectory `
+    -ArchiveFormat $ArchiveFormat `
+    -SevenZipPath $sevenZipPath
 $isolatedBinary = Join-Path $testDirectory 'magick.exe'
-Copy-Item $binary $isolatedBinary -Force
-Remove-Item Env:MAGICK_HOME, Env:MAGICK_CONFIGURE_PATH, Env:MAGICK_CODER_MODULE_PATH, Env:MAGICK_FILTER_MODULE_PATH -ErrorAction SilentlyContinue
+if (-not (Test-Path $isolatedBinary)) {
+    throw "magick.exe was not found at the root of the extracted package: $testDirectory"
+}
 
+$packageFiles = @(Get-ChildItem -Path $testDirectory -Recurse -File | Sort-Object FullName)
+$forbiddenPackageFiles = @($packageFiles | Where-Object {
+    $_.Extension -ieq '.dll' -or $_.Extension -ieq '.pdb'
+})
+if ($forbiddenPackageFiles.Count -gt 0) {
+    throw "DLL or PDB files were found in the portable package: $($forbiddenPackageFiles.FullName -join ', ')"
+}
+$packagedExecutables = @($packageFiles | Where-Object { $_.Extension -ieq '.exe' } | Sort-Object Name)
+$packagedMagick = $packagedExecutables | Where-Object { $_.Name -ieq 'magick.exe' } | Select-Object -First 1
+if ($null -eq $packagedMagick) {
+    throw 'The portable package does not contain magick.exe'
+}
+$packageMembers = @()
+foreach ($file in $packageFiles) {
+    $relativePath = $file.FullName.Substring($testDirectory.Length).TrimStart([char]'\').Replace('\', '/')
+    $packageMembers += [ordered]@{
+        path = $relativePath
+        size = $file.Length
+        sha256 = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLowerInvariant()
+    }
+}
+
+Remove-Item Env:MAGICK_HOME, Env:MAGICK_CONFIGURE_PATH, Env:MAGICK_CODER_MODULE_PATH, Env:MAGICK_FILTER_MODULE_PATH -ErrorAction SilentlyContinue
+$companionResults = @()
+$iccProfileTested = $false
 Push-Location $testDirectory
 try {
     $versionOutput = @(& $isolatedBinary -version)
@@ -347,61 +528,132 @@ try {
     if ($versionText -notmatch "(?m)(^|\s)$([regex]::Escape($quantumToken))(\s|$)") {
         throw "The executable does not report the expected quantum configuration $quantumToken"
     }
-    $inputDimensions = [string](& $isolatedBinary identify -format '%wx%h' input.png)
-    if ($LASTEXITCODE -ne 0 -or $inputDimensions.Trim() -eq '') {
-        throw 'Could not identify the input fixture'
+
+    $delegateLine = @($versionOutput | Where-Object { $_ -match '^Delegates' }) | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($delegateLine)) {
+        throw 'The executable does not report its built-in delegates'
     }
-    $formatListing = & $isolatedBinary -list format
+    foreach ($delegate in @('heic', 'jxl', 'lcms', 'raw', 'jp2')) {
+        if ($delegateLine -notmatch "(?i)\b$([regex]::Escape($delegate))\b") {
+            throw "The executable does not report the expected $delegate delegate"
+        }
+    }
+
+    $formatListing = @(& $isolatedBinary -list format)
     if ($LASTEXITCODE -ne 0) { throw 'magick -list format failed' }
-    $formatListing | Tee-Object -FilePath (Join-Path $reportDirectory 'formats.txt') | Out-Null
-    foreach ($format in @('AVIF', 'HEIC', 'HEIF')) {
+    $formatListing | Set-Content -Path (Join-Path $reportDirectory 'formats.txt')
+    foreach ($format in @('PNG', 'JPEG', 'TIFF', 'WEBP', 'AVIF', 'HEIC', 'HEIF', 'GIF', 'JXL', 'JP2', 'J2K', 'BMP')) {
         $formatLine = $formatListing | Where-Object { $_ -match "(?i)^\s*$format\*?\s+rw[+\-]" } | Select-Object -First 1
         if (-not $formatLine) { throw "$format is not advertised with both read and write support" }
     }
-    & $isolatedBinary input.png output.jpg
-    if ($LASTEXITCODE -ne 0) { throw 'JPEG write failed' }
-    & $isolatedBinary input.png output.webp
-    if ($LASTEXITCODE -ne 0) { throw 'WebP write failed' }
-    & $isolatedBinary input.png output.tif
-    if ($LASTEXITCODE -ne 0) { throw 'TIFF write failed' }
-    foreach ($format in @('heic', 'heif', 'avif')) {
-        & $isolatedBinary input.png "output.$format"
-        if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) write failed" }
-        $dimensions = [string](& $isolatedBinary identify -format '%wx%h' "output.$format")
-        if ($LASTEXITCODE -ne 0 -or $dimensions.Trim() -ne $inputDimensions.Trim()) {
-            throw "$($format.ToUpperInvariant()) write produced an unreadable image ($dimensions)"
-        }
-        & $isolatedBinary "output.$format" "verify-$format.png"
-        if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) read failed" }
+
+    & $isolatedBinary -size 96x64 'gradient:#1e90ff-#ff8c00' -depth 8 generated.png
+    if ($LASTEXITCODE -ne 0) { throw 'Could not generate the test image with magick.exe' }
+    $subcommandOutput = [string](& $isolatedBinary identify -format '%wx%h' generated.png)
+    if ($LASTEXITCODE -ne 0 -or $subcommandOutput.Trim() -ne '96x64') {
+        throw "magick.exe identify subcommand failed: $subcommandOutput"
     }
-    & $isolatedBinary output.jpg verify.jpg
-    if ($LASTEXITCODE -ne 0) { throw 'JPEG read failed' }
-    & $isolatedBinary output.webp verify.webp
-    if ($LASTEXITCODE -ne 0) { throw 'WebP read failed' }
-    & $isolatedBinary output.tif verify.tif
-    if ($LASTEXITCODE -ne 0) { throw 'TIFF read failed' }
+
+    foreach ($executable in $packagedExecutables) {
+        $companionOutput = @(& $executable.FullName -version)
+        if ($LASTEXITCODE -ne 0 -or ($companionOutput -join "`n") -notmatch 'ImageMagick') {
+            throw "$($executable.Name) -version failed in the extracted package"
+        }
+        $companionResults += $executable.Name
+    }
+
+    $packageProfile = Join-Path $testDirectory 'sRGB.icc'
+    if (Test-Path $packageProfile) {
+        & $isolatedBinary -size 64x64 gradient:red-blue -depth 16 icc-source.tif
+        if ($LASTEXITCODE -ne 0) { throw 'Could not generate the ICC test image' }
+        & $isolatedBinary icc-source.tif -profile $packageProfile icc-assigned.tif
+        if ($LASTEXITCODE -ne 0) { throw 'Could not attach the packaged sRGB ICC profile' }
+        $iccProfiles = [string](& $isolatedBinary identify -format '%[profiles]' icc-assigned.tif)
+        if ($LASTEXITCODE -ne 0 -or $iccProfiles -notmatch '(?i)\bicc\b') {
+            throw "The packaged sRGB ICC profile was not preserved: $iccProfiles"
+        }
+        & $isolatedBinary icc-assigned.tif +profile icc icc-removed.tif
+        if ($LASTEXITCODE -ne 0) { throw 'Could not remove the ICC profile' }
+        $removedProfiles = [string](& $isolatedBinary identify -format '%[profiles]' icc-removed.tif)
+        if ($LASTEXITCODE -ne 0 -or $removedProfiles -match '(?i)\bicc\b') {
+            throw "The ICC profile was not removed: $removedProfiles"
+        }
+        $iccProfileTested = $true
+    }
 }
 finally {
     Pop-Location
 }
 
-$dependencyReport = Join-Path $reportDirectory 'dependents.txt'
-Invoke-VsCommand $vsDevCmd "dumpbin /DEPENDENTS `"$binary`" > `"$dependencyReport`"" $vsHostArchitecture
-$dependencyText = Get-Content $dependencyReport -Raw
-if ($dependencyText -match '(?im)\b(CORE_RL_|IM_MOD_|VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt|zlib|png|jpeg|tiff|webp|heif|de265|x265|lcms)[^\r\n]*\.dll\b') {
-    throw 'The Windows executable has a non-system DLL dependency'
+$python = Get-PythonInvocation
+$pythonCommand = $python.Command
+$verifyWorkDirectory = Join-Path $buildRoot 'verify-tmp'
+New-Item -ItemType Directory -Force -Path $verifyWorkDirectory | Out-Null
+
+$formatsReport = Join-Path $reportDirectory 'FORMATS.json'
+$formatsLog = Join-Path $reportDirectory 'formats-verification.txt'
+$pythonArguments = @()
+if ($python.Prefix.Count -gt 0) { $pythonArguments += $python.Prefix }
+$pythonArguments += @(
+    (Join-Path $repositoryRoot 'scripts\verify\verify-formats.py'),
+    $isolatedBinary,
+    '--work-directory', $verifyWorkDirectory,
+    '--output', $formatsReport
+)
+& $pythonCommand @pythonArguments 1> $formatsLog 2>&1
+if ($LASTEXITCODE -ne 0) { throw "Format verification failed; see $formatsLog" }
+$formatsResult = Get-Content -LiteralPath $formatsReport -Raw | ConvertFrom-Json
+if (-not $formatsResult.all_required_passed) {
+    throw 'Format verification reported a required failure'
 }
 
-$headerReport = Join-Path $reportDirectory 'headers.txt'
-Invoke-VsCommand $vsDevCmd "dumpbin /HEADERS `"$binary`" > `"$headerReport`"" $vsHostArchitecture
-$headerText = Get-Content $headerReport -Raw
-$expectedMachine = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
-if ($headerText -notmatch "(?im)^\s*[0-9A-F]+\s+machine\s+\($([regex]::Escape($expectedMachine))\)") {
-    throw "The executable does not contain the expected $expectedMachine PE machine header"
+$rawReport = Join-Path $reportDirectory 'RAW.json'
+$rawLog = Join-Path $reportDirectory 'raw-verification.txt'
+$rawArguments = @()
+if ($python.Prefix.Count -gt 0) { $rawArguments += $python.Prefix }
+$rawArguments += @(
+    (Join-Path $repositoryRoot 'scripts\verify\verify-raw.py'),
+    $isolatedBinary,
+    (Join-Path $repositoryRoot 'tests\fixtures\raw'),
+    '--work-directory', $verifyWorkDirectory,
+    '--require',
+    '--output', $rawReport
+)
+& $pythonCommand @rawArguments 1> $rawLog 2>&1
+if ($LASTEXITCODE -ne 0) { throw "RAW verification failed; see $rawLog" }
+$rawResult = Get-Content -LiteralPath $rawReport -Raw | ConvertFrom-Json
+if (-not $rawResult.all_required_passed) {
+    throw 'RAW verification reported a required failure'
 }
+
+$expectedMachine = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
+$thirdPartyDllPattern = '(?im)\b(CORE_RL_|IM_MOD_|VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt|zlib|png|jpeg|tiff|webp|heif|de265|x265|lcms|jxl|openjp|openjpeg|libraw|raw|aom|hwy|brotli|zstd|bzip|lzma|xml|exr|fftw|flif|rsvg|cairo|pango|raqm)[^\r\n]*\.dll\b'
+$combinedDependencies = @()
+$combinedHeaders = @()
+foreach ($executable in $packagedExecutables) {
+    $dependencyPath = Join-Path $reportDirectory ("dependents-{0}.txt" -f $executable.BaseName)
+    Invoke-VsCommand $vsDevCmd "dumpbin /DEPENDENTS `"$($executable.FullName)`" > `"$dependencyPath`"" $vsHostArchitecture
+    $dependencyText = Get-Content -LiteralPath $dependencyPath -Raw
+    if ($dependencyText -match $thirdPartyDllPattern) {
+        throw "The Windows executable $($executable.Name) has a non-system DLL dependency"
+    }
+    $combinedDependencies += "=== $($executable.Name) ===`n$dependencyText"
+
+    $headerPath = Join-Path $reportDirectory ("headers-{0}.txt" -f $executable.BaseName)
+    Invoke-VsCommand $vsDevCmd "dumpbin /HEADERS `"$($executable.FullName)`" > `"$headerPath`"" $vsHostArchitecture
+    $headerText = Get-Content -LiteralPath $headerPath -Raw
+    if ($headerText -notmatch "(?im)^\s*[0-9A-F]+\s+machine\s+\($([regex]::Escape($expectedMachine))\)") {
+        throw "$($executable.Name) does not contain the expected $expectedMachine PE machine header"
+    }
+    $combinedHeaders += "=== $($executable.Name) ===`n$headerText"
+}
+Set-Content -Path (Join-Path $reportDirectory 'dependents.txt') -Value $combinedDependencies
+Set-Content -Path (Join-Path $reportDirectory 'headers.txt') -Value $combinedHeaders
 
 $hash = (Get-FileHash -Algorithm SHA256 $artifact).Hash.ToLowerInvariant()
 Set-Content -Path "$artifact.sha256" -Value "$hash  $([IO.Path]::GetFileName($artifact))"
+$advancedFailed = @()
+if ($null -ne $formatsResult.advanced_failed) { $advancedFailed = @($formatsResult.advanced_failed) }
 $report = [ordered]@{
     schema_version = 1
     phase = 2
@@ -414,21 +666,27 @@ $report = [ordered]@{
     host_architecture = $vsHostArchitecture
     artifact = [ordered]@{
         filename = [IO.Path]::GetFileName($artifact)
+        archive_format = $ArchiveFormat
         sha256 = $hash
+        size = (Get-Item $artifact).Length
         static_runtime = $true
         pdb_present = $pdbPresent
+        members = $packageMembers
     }
     tests = [ordered]@{
+        package_extracted = $true
         version = $true
         architecture = $true
         quantum = $true
         format_listing = $true
-        jpeg_read_write = $true
-        webp_read_write = $true
-        tiff_read_write = $true
-        avif_read_write = $true
-        heic_read_write = $true
-        heif_read_write = $true
+        formats_all_required_passed = [bool]$formatsResult.all_required_passed
+        advanced_format_tests_passed = [bool]($advancedFailed.Count -eq 0)
+        raw_fixtures_passed = [bool]$rawResult.all_required_passed
+        raw_fixture_count = [int]$rawResult.fixture_count
+        lcms_delegate = $true
+        icc_profile_assignment = $iccProfileTested
+        companion_executables = $companionResults
+        magick_subcommand = $true
         x265_version = $x265.Version
         x265_source_url = $x265.SourceUrl
         x265_source_sha256 = $x265.SourceSha256
@@ -437,5 +695,5 @@ $report = [ordered]@{
         third_party_dlls = $true
     }
 }
-$report | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $reportDirectory 'phase2-report.json')
-Write-Host "Phase 2 Windows build passed: $artifact"
+$report | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $reportDirectory 'phase2-report.json')
+Write-Host "Windows portable build passed: $artifact"
