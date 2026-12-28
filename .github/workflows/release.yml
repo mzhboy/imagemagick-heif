@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Validate repository foundation
         run: ./scripts/validate.sh
       - name: Generate unique build tag

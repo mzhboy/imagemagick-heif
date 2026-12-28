@@ -22,6 +22,8 @@ jobs:
         quantum: [Q8, Q16, Q16-HDRI]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Validate target metadata
         run: ./scripts/validate.sh
       - name: Record planned target
