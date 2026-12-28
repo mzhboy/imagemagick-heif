@@ -1,18 +1,13 @@
 diff --git a/libheif/plugin_registry.cc b/libheif/plugin_registry.cc
+index bf12120..0000000 100644
 --- a/libheif/plugin_registry.cc
 +++ b/libheif/plugin_registry.cc
-@@ -32,7 +32,7 @@
- #if HAVE_LIBDE265
- #include "plugins/decoder_libde265.h"
- #endif
- 
+@@ -36,3 +36,3 @@
 -#if HAVE_X265
 +#if HAVE_X265 || defined(IMAGEMAGICK_ENABLE_X265)
  #include "plugins/encoder_x265.h"
  #endif
-@@ -156,5 +156,5 @@
- #endif
-
+@@ -158,3 +158,3 @@
 -#if HAVE_X265
 +#if HAVE_X265 || defined(IMAGEMAGICK_ENABLE_X265)
    register_encoder(get_encoder_plugin_x265());
