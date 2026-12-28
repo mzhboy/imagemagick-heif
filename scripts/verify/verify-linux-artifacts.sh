@@ -41,6 +41,7 @@ for artifact_directory in "${artifact_directories[@]}"; do
     cd "$(dirname "$checksum_file")"
     sha256sum -c "$(basename "$checksum_file")"
   )
+  chmod 0755 "$binary"
 
   "$script_directory/verify-static-linux.sh" "$binary" "$target_arch"
   "$script_directory/verify-debug-info.sh" "$binary" "$artifact_directory/retest-debug-info.json"
