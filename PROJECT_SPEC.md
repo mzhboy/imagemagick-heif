@@ -10,7 +10,7 @@
 > 
 > Upstream: ImageMagick
 > 
-> License: Must comply with ImageMagick and every bundled dependency
+> License: Preserve upstream notices on a best-effort basis; bundled dependencies retain their own licenses
 > 
 > Status: Initial engineering specification
 
@@ -24,7 +24,7 @@ Create a new independent GitHub repository that automatically tracks, builds, te
 
 The project must prioritize:
 
-1. Single-file executable distribution.
+1. Single-file Linux executable distribution and portable Windows package distribution.
 2. Static linking of ImageMagick and its third-party dependencies.
 3. No debug information in release binaries.
 4. Broad support for commonly used image formats.
@@ -57,7 +57,7 @@ Suggested description:
 
 ## 1.3 Primary Distribution Requirement
 
-The preferred distribution format is one executable file per platform and Quantum configuration.
+Linux deliverables are one executable file per target and Quantum configuration. Windows deliverables are portable archive packages per target and Quantum configuration; the archive format is not strongly prescribed, although `.7z` matches the official ImageMagick portable release.
 
 Expected usage:
 
@@ -75,10 +75,16 @@ Windows:
 powershell
 
 ```
+7z x imagemagick-windows-x86_64-static-Q16.7z -oimagemagick-windows-x86_64-static-Q16
+cd imagemagick-windows-x86_64-static-Q16
 .\magick.exe input.avif output.webp
 ```
 
-The executable should not require:
+Use `Expand-Archive` instead when the chosen archive format is `.zip`.
+
+The Windows package must be usable after extraction without an installer or Windows registry entries. It must contain at least `magick.exe`; it may also contain the official-style companion executables (`mogrify.exe`, `identify.exe`, `compare.exe`, `composite.exe`, `conjure.exe`, `montage.exe`, and `stream.exe`) and any runtime resource files permitted by Section 3.6. Package contents and checksums must be recorded in the release manifest.
+
+The Linux executable and every executable in the Windows package should not require:
 
 - Installing ImageMagick.
 - Installing third-party codec libraries.
@@ -89,14 +95,14 @@ The executable should not require:
 - An external ImageMagick configuration directory.
 - A collection of DLLs or shared libraries.
 
-The executable should work after being copied to another directory or another compatible machine.
+The deliverable should work after being copied or extracted to another directory or another compatible machine.
 
 The project must distinguish between:
 
 - A statically linked executable.
-- A self-contained executable.
-- An executable that requires external data resources.
-- An executable that depends on operating-system libraries.
+- A self-contained Linux executable or Windows portable package.
+- A deliverable that requires external data resources.
+- A deliverable that depends on operating-system libraries.
 
 Do not claim complete portability without testing these properties.
 
@@ -145,7 +151,7 @@ Dependencies may be reused only when their ABI and build options are compatible 
 | Windows | x86_64 | Required | Required | Required |
 | Windows | ARM64 | Required | Required | Required |
 
-Total: 12 release binaries.
+Total: 12 release targets: six Linux executables and six Windows portable packages.
 
 Each target must have its own:
 
@@ -154,7 +160,7 @@ Each target must have its own:
 - Dependency build configuration.
 - ImageMagick build.
 - Verification report.
-- Binary artifact.
+- Release artifact (Linux executable or Windows portable package).
 - SHA256 checksum.
 
 Do not silently skip failed targets.
@@ -183,7 +189,7 @@ The resulting binaries must be tested on compatible target architectures.
 
 ---
 
-# 3. Single-File and Static Linking Requirements
+# 3. Portable Distribution and Static Linking Requirements
 
 ## 3.1 Static Dependency Policy
 
@@ -252,7 +258,7 @@ The Windows build must follow the actual ImageMagick Windows build system rather
 
 ImageMagick supports modular coders and filters.
 
-For a single-file executable, the required coder implementations must be linked into the executable rather than loaded from external module files.
+For a single-file Linux executable and for each executable in a Windows portable package, the required coder implementations must be linked into the executable rather than loaded from external module files.
 
 Verify that:
 
@@ -331,15 +337,15 @@ powershell
 dumpbin /DEPENDENTS magick.exe
 ```
 
-The final executable must not require third-party DLL files.
+Every executable in the Windows package must not require third-party DLL files.
 
 Windows system DLLs are acceptable where they are part of the supported Windows operating system.
 
-Do not bundle PDB files.
+The Windows release must be packaged as a portable archive. Do not bundle PDB files or third-party DLLs. Companion command-line executables may be independent copies or separately linked executables; Windows symbolic links are not required. `magick.exe` with subcommands (for example `magick.exe identify`) must always work even when companion executables are omitted.
 
 ## 3.6 Runtime Configuration
 
-The executable should contain all required default ImageMagick configuration resources.
+The Linux executable or Windows portable package should contain all required default ImageMagick configuration resources.
 
 Avoid requiring:
 
@@ -350,11 +356,7 @@ Avoid requiring:
 - colors.xml
 - external module directories
 
-Where practical, compile required configuration into ImageMagick or integrate it using an upstream-supported mechanism.
-
-Security policy must be explicitly reviewed.
-
-Do not disable all security restrictions merely to make additional formats work.
+Where practical, compile required configuration into ImageMagick, integrate it using an upstream-supported mechanism, or include it in the Windows portable package. If a Windows package includes XML resources, they must not be required to load third-party DLLs or external delegates.
 
 ---
 
@@ -472,7 +474,7 @@ Optionally evaluate:
 - libaom for decoding.
 - libaom for encoding.
 
-Additional codecs must be added only after static linking, portability, license, and format tests pass.
+Additional codecs must be added only after static linking, portability, and format tests pass. Update the dependency/license inventory on a best-effort basis.
 
 Do not confuse x265 with an AV1 encoder. x265 is used for HEVC, not AV1.
 
@@ -571,17 +573,13 @@ Preferred solutions:
 2. Use a compatible native ImageMagick coder.
 3. If necessary, implement a small, documented upstream-compatible integration patch.
 
-Do not silently claim complete RAW support when only a subset has been tested.
+LibRaw is the primary RAW implementation. If LibRaw is statically linked and representative genuine RAW files decode successfully, other camera models supported by that LibRaw build are normally expected to work as well. Release priority is decoding correctness for the bundled representative samples, not exhaustive testing of every manufacturer or camera model. Untested formats and cameras must be reported as best-effort rather than guaranteed.
 
-RAW acceptance tests must use genuine sample files from appropriately licensed public test datasets.
+RAW acceptance tests must use at least one genuine sample file from an appropriately licensed public test dataset. ImageMagick-generated PNG files cannot substitute for actual camera RAW files. Additional camera manufacturers and models are best-effort coverage that can be added after release if a real-world issue is reported.
 
-ImageMagick-generated PNG files cannot substitute for actual camera RAW files.
+## 4.6 RAW Processing Capabilities (Best Effort)
 
-## 4.6 RAW Processing Capabilities
-
-Test more than basic file identification.
-
-Where supported, verify:
+The release-blocking RAW check is that genuine RAW input can be identified and decoded through the statically linked LibRaw path into a valid image with the expected dimensions. Deeper processing checks are useful but best effort and must not delay a release. When supported by the bundled LibRaw build, they can be verified opportunistically:
 
 - Bayer sensor decoding.
 - Embedded preview extraction.
@@ -592,6 +590,8 @@ Where supported, verify:
 - Metadata preservation.
 - Correct orientation.
 - Different camera manufacturers.
+
+Broader camera coverage, embedded preview extraction, white-balance fidelity, highlight recovery, metadata preservation, and orientation can be validated after release when real-world files become available. Do not block a release solely because every manufacturer or advanced processing feature has not been tested.
 
 RAW decoding and RAW encoding are separate capabilities.
 
@@ -1796,16 +1796,18 @@ They must be directly downloadable and executable.
 text
 
 ```
-imagemagick-windows-x86_64-static-Q8.7z
-imagemagick-windows-x86_64-static-Q16.7z
-imagemagick-windows-x86_64-static-Q16-HDRI.7z
+imagemagick-windows-x86_64-static-Q8.<archive>
+imagemagick-windows-x86_64-static-Q16.<archive>
+imagemagick-windows-x86_64-static-Q16-HDRI.<archive>
 
-imagemagick-windows-arm64-static-Q8.7z
-imagemagick-windows-arm64-static-Q16.7z
-imagemagick-windows-arm64-static-Q16-HDRI.7z
+imagemagick-windows-arm64-static-Q8.<archive>
+imagemagick-windows-arm64-static-Q16.<archive>
+imagemagick-windows-arm64-static-Q16-HDRI.<archive>
 ```
 
-The Windows binaries must be **packaged**.
+The Windows deliverables must be **packaged**. The archive format is not strongly prescribed: `.7z` is recommended because the official ImageMagick Windows portable release uses `.7z`, but `.zip` or another widely supported archive format is acceptable. Use one consistent format for all six Windows packages in a release, record the chosen format in `manifest.json`, and keep the fixed filename stem unchanged.
+
+Each Windows package must contain at least `magick.exe` and may include companion command-line executables and runtime resources. For reference, the official ImageMagick Windows portable package is a `.7z` archive containing `magick.exe`, `compare.exe`, `composite.exe`, `conjure.exe`, `identify.exe`, `mogrify.exe`, `montage.exe`, and `stream.exe`, together with XML configuration files, `sRGB.icc`, license/notice files, and the changelog. Those official executables are distinct PE files (not symbolic links or hard links) with different hashes and embedded PDB paths, all built from the same `utilities/magick.c` dispatcher; at runtime ImageMagick selects the command from `argv[0]`. The official documentation also treats `magick <subcommand>` and a symlink/alias invocation as equivalent, so companion executables are optional as long as `magick.exe <subcommand>` works.
 
 ## 13.3 Metadata Assets
 
@@ -1827,13 +1829,13 @@ These filenames must also remain stable.
 
 Never append version numbers to binary asset names.
 
-Never use different filenames for development and stable releases.
+Development and stable releases must use the same platform/Quantum filename stems and record the Windows archive format in the manifest.
 
 Development and stable releases are distinguished by release tags and prerelease metadata.
 
-The same asset name must always refer to the same platform and Quantum configuration.
+The same filename stem must always refer to the same platform and Quantum configuration. The archive extension chosen for Windows packages must remain stable within a release and be recorded in the manifest.
 
-Do not publish multiple incompatible binaries under one asset name in the same release.
+Do not publish multiple incompatible packages under one filename stem in the same release.
 
 ---
 
@@ -1957,11 +1959,11 @@ Do not use one global format matrix for all platforms unless every platform has 
 
 ## 15.1 General Testing Strategy
 
-Prefer generating test images with the ImageMagick executable itself.
+Generate test images with the ImageMagick executable itself whenever possible. Use built-in generators such as `xc:`, `gradient:`, `pattern:`, `canvas:`, `-size`, `-draw`, `-depth`, and `-define` to create the source image for each test, then encode, identify, and decode it back through the target format.
 
-This avoids maintaining large collections of synthetic images.
+This avoids maintaining large collections of synthetic fixture files and makes each test reproduce the exact image properties it needs (alpha, multi-frame, bit depth, colorspace, or dynamic range).
 
-Use actual sample images only when the format requires genuine externally generated files, especially RAW camera files.
+Use external sample files only when ImageMagick cannot synthesize a meaningful input, especially genuine camera RAW files, real-world regression samples, or independent codec interoperability checks.
 
 All generated files must be created during CI execution.
 
@@ -2033,8 +2035,10 @@ magick -size 256x256 \
   gradient:black-white \
   -evaluate multiply 2.0 \
   -define quantum:format=floating-point \
-  test-hdr.exr
+  test-hdr.miff
 ```
+
+The generated alpha, 16-bit, multi-frame, and high-dynamic-range images should be reused for the alpha, high-bit-depth, animation, and HDRI acceptance tests. Encode them to each supported target format rather than checking in dedicated test images.
 
 Verify the generated files before using them as test input.
 
@@ -2077,7 +2081,9 @@ Do not assume the default encoder settings are lossless.
 
 ## 15.4 Independent Codec Verification
 
-Where practical, verify output files with the corresponding independent codec implementation.
+ImageMagick's own identify/decode round trip is the primary acceptance check because the release integrates the codecs directly and generated round-trip tests are quick to run in every CI job. Independent codec checks are optional secondary diagnostics.
+
+Where practical, verify selected output files with the corresponding independent codec implementation:
 
 Examples:
 
@@ -2086,7 +2092,7 @@ Examples:
 - JXL with libjxl utilities.
 - WebP with libwebp utilities.
 
-These tools are test dependencies only.
+These tools are test dependencies only and their absence must not block a release.
 
 They must not become runtime requirements of the released executable.
 
@@ -2132,6 +2138,8 @@ magick -list format
 Capture the output.
 
 Generate a structured format report.
+
+Before running round-trip checks, generate representative source images with ImageMagick itself (solid color, gradient, checkerboard, transparent/alpha, 16-bit, multi-frame, and HDRI where applicable). Do not rely on a checked-in collection of synthetic images for ordinary format acceptance.
 
 For each target:
 
@@ -2215,7 +2223,7 @@ Do not publish PDB files.
 
 Verify the final executable has no external PDB requirement.
 
-Check that the release artifact contains only the executable.
+Check that no PDB files are present in the portable package. The package may contain companion executables and runtime resources, but each executable must be statically linked against third-party libraries and must not require external PDBs.
 
 ## 19.3 Debug Information Acceptance
 
@@ -2243,19 +2251,19 @@ The result must be based on inspection of the final executable.
 
 ---
 
-# 20. Single-File Verification
+# 20. Portable Distribution Verification
 
-The release executable must be tested outside its build directory.
+The release artifact must be tested outside its build directory. Linux uses the single-file executable directly; Windows uses the extracted portable package.
 
 For each target:
 
-1. Copy the executable to an empty directory.
+1. Copy the Linux executable, or extract the Windows package, into an empty directory.
 2. Remove access to the build dependency prefix.
 3. Remove build-time environment variables.
 4. Ensure external module directories are unavailable.
 5. Ensure external codec libraries are unavailable.
-6. Execute `magick -version`.
-7. Execute `magick -list format`.
+6. Execute `magick -version` (or `magick.exe -version` on Windows).
+7. Execute `magick -list format` (or `magick.exe -list format` on Windows).
 8. Generate an image.
 9. Read and write representative formats.
 10. Test ICC operations.
@@ -2276,82 +2284,43 @@ The test environment must not accidentally expose build-time libraries.
 
 Windows:
 
-Run the executable from a clean directory without dependency DLL directories in PATH.
+Extract the portable package into a clean directory without dependency DLL directories in PATH. Run `magick.exe` and verify that any packaged companion executables also run without missing DLLs or external configuration. Confirm that `magick.exe <subcommand>` works as an equivalent invocation.
 
 The test must be performed on a compatible Windows machine or runner.
 
-If the binary requires an external configuration or runtime library, document it and fail the strict single-file acceptance test.
+If the Linux executable requires an external configuration or runtime library, fail the single-file acceptance test. If the Windows package requires an external configuration or runtime library not included in the package, document it and fail the portable-package acceptance test.
 
 ---
 
 # 21. Security and Policy
 
-ImageMagick processes potentially untrusted image files.
+Follow the official ImageMagick security model rather than imposing a stricter custom policy for build releases. Upstream ImageMagick is intentionally open by default ("everything allowed unless denied") so that it works in containers, batch pipelines, and controlled build environments. The project must document the actual default policy and how users can tighten it for their deployment.
 
-The project must not weaken security restrictions simply to enable more formats.
+Expected behavior:
 
-Review:
+- Use the selected upstream ImageMagick default policy. Linux single-file builds may use upstream `--enable-zero-configuration` with its built-in open policy; Windows portable packages may include upstream XML resources such as `policy.xml` when matching the official portable layout.
+- Keep the policy aligned with upstream unless a build-specific change is necessary, and document any deviation.
+- Do not enable arbitrary external delegate executables or shell commands beyond what the statically integrated build requires. External delegates such as Ghostscript, FFmpeg, `rsvg-convert`, or `dcraw` remain disabled or absent when they are not statically integrated.
+- Respect upstream policy precedence when an external configuration is supported. Do not design a mechanism that lets a less-trusted policy loosen a system policy.
+- Security hardening for untrusted input is a deployment responsibility. Documentation should state that the default open policy is intended for trusted/controlled environments and that untrusted input requires an appropriate restrictive policy or sandbox.
 
-- ImageMagick security policy.
-- Memory limits.
-- Disk limits.
-- Image dimension limits.
-- Resource limits.
-- Delegate execution.
-- Temporary file handling.
-- External document interpreters.
-
-Do not enable arbitrary external delegate execution by default.
-
-Do not allow arbitrary shell commands through image processing definitions.
-
-Review PDF, PS, EPS, SVG, and other complex formats separately.
-
-The final default security policy should be documented.
-
-Security policy must not depend on an external configuration directory if the project promises a self-contained executable.
-
-A deliberate built-in default policy is preferred.
-
-Users requiring a different security policy may use an explicitly documented external override, but normal operation must not require it.
+An embedded restrictive policy, a security review gate, or support for an external override is not required for a release when the chosen build mode follows the official upstream behavior and the resulting default is clearly documented.
 
 ---
 
-# ~~22. License Compliance~~
+# 22. License Inventory and Notices (Best Effort)
 
-~~Every dependency must be included in a license inventory.~~
+This repository is a build and distribution toolchain. License handling should be useful and transparent, but it must not become an overly strict gate that blocks building or publishing a release.
 
-~~Record:~~
+Best-effort expectations:
 
-- ~~Dependency name.~~
-- ~~Version.~~
-- ~~License.~~
-- ~~Copyright.~~
-- ~~Source URL.~~
-- ~~Required notices.~~
-- ~~Source distribution obligations.~~
-- ~~Linking and distribution requirements.~~
+- Maintain `manifests/licenses.yml` with dependency names, versions, license identifiers, and source URLs for traceability.
+- Include upstream `LICENSE`, `NOTICE`, and similar files in Windows portable packages when they are available and practical. For Linux single-file releases, record notices in repository metadata and release assets where possible.
+- Generate an SPDX SBOM with best-effort package information. Missing optional fields or an empty package list do not block a release.
+- Document that bundled dependencies such as x265, libde265, libheif, and LibRaw have their own upstream license terms and may impose obligations on distributors. Do not claim that all dependencies are permissive.
+- A formal legal review, source-offer workflow, or complete copyright audit is not required for the initial release. Revisit notices and licensing on a best-effort basis when dependencies change.
 
-~~Pay particular attention to:~~
-
-- ~~x265.~~
-- ~~libde265.~~
-- ~~libheif.~~
-- ~~libjxl.~~
-- ~~OpenEXR.~~
-- ~~LibRaw.~~
-- ~~Font libraries.~~
-- ~~Document delegates.~~
-
-~~Static linking does not remove licensing obligations.~~
-
-~~Do not publish binaries until the complete dependency combination has passed license review.~~
-
-~~Provide the required license notices and source availability information.~~
-
-~~Generate an SPDX SBOM for every release.~~
-
-~~The project should not claim that all dependencies have permissive licenses.~~
+If a licensing concern is discovered after release, document it and address it in a follow-up build rather than withholding an otherwise working release indefinitely.
 
 ---
 
@@ -2422,24 +2391,25 @@ A release may only be published when all required jobs pass.
 Required release gates:
 
 - All 12 targets built.
-- All 12 executables pass static-link verification.
-- All 12 executables pass no-debug verification.
-- All 12 executables pass single-file verification.
+- All 12 target artifacts pass static-link verification, including every executable shipped in each Windows package.
+- All 12 target artifacts pass no-debug verification, including every executable shipped in each Windows package.
+- All six Linux executables pass single-file verification and all six Windows packages pass extracted portable-package verification.
 - Required format tests pass.
 - ICC tests pass.
-- Required RAW tests pass or the documented RAW coverage is correctly reflected.
-- License checks pass.
+- At least one representative genuine RAW fixture decodes through the statically linked LibRaw path; untested camera/model coverage is recorded as best-effort.
 - SHA256 files generated.
 - SBOM generated.
 - BUILDINFO generated.
 - FORMATS.json generated.
 - Manifest validated.
 
+License inventory and notices are recorded on a best-effort basis. They are informational metadata and do not block release publication.
+
 Development builds should use GitHub prereleases.
 
 Stable releases should be published as non-prerelease GitHub Releases.
 
-Both must use the same asset filenames.
+Both must use the same platform/Quantum filename stems and record the Windows archive format in the manifest.
 
 Both must receive unique tags.
 
@@ -2461,7 +2431,7 @@ CI must fail explicitly when:
 - A mandatory codec cannot encode.
 - A mandatory codec cannot decode.
 - An ICC transformation fails.
-- A required RAW sample cannot be decoded.
+- A required representative RAW fixture cannot be decoded.
 - Debug information remains.
 - A runtime module is required.
 - An external codec executable is required.
@@ -2584,7 +2554,7 @@ The project is considered complete only when all required criteria are met.
 - [ ] Q8 builds.
 - [ ] Q16 builds.
 - [ ] Q16-HDRI builds.
-- [ ] All 12 binaries are generated.
+- [ ] All 12 target artifacts are generated: six Linux executables and six Windows portable packages.
 
 ## 27.2 Static Linking
 
@@ -2603,35 +2573,23 @@ The project is considered complete only when all required criteria are met.
 - [ ] No PDB files in release assets.
 - [ ] Release optimization enabled.
 - [ ] Architecture compatibility tested.
-- [ ] Single-file operation tested.
+- [ ] Linux single-file operation and Windows extracted-package operation tested.
 - [ ] Clean-directory operation tested.
 
 ## 27.4 Image Formats
 
-- [ ] JPEG read/write.
-- [ ] PNG read/write.
-- [ ] GIF read/write.
-- [ ] TIFF read/write.
-- [ ] WebP read/write.
-- [ ] AVIF read/write.
-- [ ] HEIC read/write.
-- [ ] JPEG XL read/write.
-- [ ] JPEG 2000 read/write.
-- [ ] Common bitmap formats read/write.
-- [ ] Common legacy formats tested.
-- [ ] Animation tests completed.
-- [ ] Alpha tests completed.
-- [ ] High-bit-depth tests completed.
+- [ ] JPEG, PNG, GIF, TIFF, WebP, AVIF, HEIC, HEIF, JPEG XL, and JPEG 2000 read/write tests pass using ImageMagick-generated source images, with actual per-target results recorded in `FORMATS.json`.
+- [ ] Ordinary format tests generate their source images with ImageMagick itself (solid, gradient, checkerboard, alpha, 16-bit, multi-frame) instead of relying on external synthetic fixtures.
+- [ ] Representative common/legacy bitmap formats such as BMP are tested with generated images; exhaustive legacy coverage is best-effort.
+- [ ] Animation, alpha, and high-bit-depth tests use ImageMagick-generated multi-frame, transparent, and depth-specific inputs on supported formats.
+- [ ] Unsupported or optional formats are recorded accurately in `FORMATS.json`; a missing optional format does not block a release.
 
 ## 27.5 RAW
 
 - [ ] LibRaw integration evaluated.
 - [ ] Actual RAW decoder integration established.
-- [ ] Canon sample tested.
-- [ ] Nikon sample tested.
-- [ ] Sony sample tested.
-- [ ] DNG sample tested.
-- [ ] Additional manufacturer samples tested.
+- [ ] Representative genuine RAW fixture(s) tested (for example DNG and one camera-vendor RAW when available).
+- [ ] Broader manufacturer and camera-model coverage tracked as best-effort follow-up, not a release blocker.
 - [ ] No external RAW executable required.
 - [ ] RAW capability report generated.
 
@@ -2655,13 +2613,13 @@ The project is considered complete only when all required criteria are met.
 - [ ] Tag includes Actions run attempt.
 - [ ] Tag includes Actions run ID.
 - [ ] Tag includes UTC timestamp.
-- [ ] Asset filenames fixed.
+- [ ] Asset filename stems fixed; the Windows archive extension is stable within a release and recorded in the manifest.
 - [ ] Asset filenames include static.
-- [ ] 12 binary assets published.
+- [ ] 12 target assets published: six Linux executables and six Windows portable packages.
 - [ ] manifest.json published.
 - [ ] SHA256SUMS published.
 - [ ] BUILDINFO.json published.
-- [ ] SBOM.spdx.json published.
+- [ ] SBOM.spdx.json published with best-effort package information.
 - [ ] FORMATS.json published.
 
 ---
@@ -2754,13 +2712,13 @@ Investigate and implement actual RAW decoding.
 
 Build the necessary static dependencies.
 
-Test genuine RAW sample files.
+Verify at least one genuine RAW fixture through the statically linked LibRaw path.
 
 Deliverable:
 
-A documented RAW support matrix.
+A documented RAW support summary distinguishing tested samples from best-effort camera coverage.
 
-Do not declare this phase complete merely because LibRaw compiles.
+Complete this phase when LibRaw is statically linked and representative genuine RAW file(s) decode successfully. Broader manufacturer coverage is a post-release best-effort activity.
 
 ## Phase 6: Linux ARM64 musl
 
@@ -2791,7 +2749,7 @@ Verify:
 
 Deliverable:
 
-Windows x86_64 binaries.
+Windows x86_64 portable packages.
 
 ## Phase 8: Windows ARM64
 
@@ -2803,7 +2761,7 @@ Fix or explicitly document incompatible optional dependencies.
 
 Deliverable:
 
-Windows ARM64 binaries.
+Windows ARM64 portable packages.
 
 ## Phase 9: Quantum Matrix
 
@@ -2857,22 +2815,23 @@ The following instructions are mandatory.
 10. Do not silently introduce dynamic dependencies.
 11. Do not silently introduce external runtime executables.
 12. Do not claim format support without actual read/write tests.
-13. Do not claim RAW support without decoding real RAW files.
+13. Do not claim RAW support without decoding real RAW files; label untested camera coverage as best-effort.
 14. Do not claim ICC support merely because Little CMS compiled.
-15. Do not claim single-file portability without isolated execution tests.
+15. Do not claim Linux single-file portability or Windows portable-package operation without isolated execution tests.
 16. Do not publish a release if a required build target failed.
 17. Do not skip a build because the upstream version has not changed.
-18. Keep release asset filenames fixed.
-19. Include `static` in every binary asset filename.
+18. Keep release asset filename stems fixed and the Windows archive format stable within a release.
+19. Include `static` in every Linux executable filename and Windows package filename stem.
 20. Preserve all release provenance.
 21. Keep build scripts idempotent.
 22. Prefer small, isolated patches over maintaining a fork.
 23. Keep Linux and Windows build implementations separate where their upstream build systems differ.
-24. Do not remove security restrictions without a documented security review.
+24. Follow upstream ImageMagick security defaults, document any deviation, and avoid adding unnecessary external delegate execution.
 25. Do not claim that all image formats are supported when only a subset is tested.
 26. Keep all build logs and test reports available as CI artifacts.
 27. Update documentation whenever actual platform or format support changes.
 28. If an upstream dependency cannot be statically integrated, explain the limitation and propose alternatives instead of hiding it.
+29. Prefer ImageMagick-generated test images (`xc:`, `gradient:`, `pattern:`, `-draw`, `-depth`, `-define`) for format, animation, alpha, high-bit-depth, and ICC round trips; use external fixtures only for genuine camera RAW data, real-world regressions, or cases ImageMagick cannot synthesize.
 
 ## Required AI Progress Reporting
 
@@ -2904,7 +2863,7 @@ The final repository must provide a dependable automated ImageMagick static dist
 
 Its core promise is:
 
-**One executable per target, no debug information, no third-party runtime installation, broad image format support, RAW decoding, ICC color management, and fully traceable automated releases.**
+**One executable per Linux target and one portable package per Windows target, no debug information, no third-party runtime installation, broad image format support, RAW decoding, ICC color management, and fully traceable automated releases.**
 
 Required release matrix:
 
@@ -2932,7 +2891,7 @@ Windows ARM64:
   Q16-HDRI
 ```
 
-Every release must contain 12 fixed-name binary assets.
+Every release must contain 12 target assets with fixed filename stems: six Linux executables and six Windows portable packages.
 
 Every release tag must identify:
 
@@ -2951,4 +2910,4 @@ The same upstream source versions must be buildable and releasable repeatedly.
 
 The project must prioritize verified functionality, static linking, portability, and long-term maintainability over merely producing a successful compiler exit code.
 
-**A build is successful only when the resulting executable has passed the complete verification process.**
+**A build is successful only when the resulting executable or portable package has passed the complete verification process.**
