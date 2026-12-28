@@ -274,14 +274,15 @@ function Build-X265 {
         '-DENABLE_SHARED=OFF',
         '-DENABLE_CLI=OFF',
         '-DENABLE_ASSEMBLY=OFF',
+        '-DENABLE_MULTILIB=ON',
         '-DENABLE_HDR10_PLUS=OFF',
         '-DENABLE_LIBVMAF=OFF'
     )
-    Invoke-Native 'cmake.exe' @('--build', $buildDirectory, '--config', 'Release', '--parallel', "$Jobs", '--target', 'x265-static')
+    Invoke-Native 'cmake.exe' @('--build', $buildDirectory, '--config', 'Release', '--parallel', "$Jobs", '--target', 'x265-static-archive')
 
-    $libraries = @(Get-ChildItem -Path $buildDirectory -Filter 'x265-static.lib' -Recurse)
-    if ($libraries.Count -ne 1) {
-        throw "Expected one x265-static.lib, found $($libraries.Count)"
+    $library = Join-Path $buildDirectory 'Release\x265-static.lib'
+    if (-not (Test-Path $library)) {
+        throw "The merged multilib x265-static.lib was not produced: $library"
     }
     $generatedHeader = Join-Path $buildDirectory 'x265_config.h'
     if (-not (Test-Path (Join-Path $sourceDirectory 'x265.h')) -or
@@ -293,7 +294,7 @@ function Build-X265 {
         Version = $version
         SourceDirectory = $sourceDirectory
         BuildDirectory = $buildDirectory
-        Library = $libraries[0].FullName
+        Library = $library
         SourceUrl = $Source.Url
         SourceSha256 = $Source.Sha256
     }
