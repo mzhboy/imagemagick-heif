@@ -347,6 +347,10 @@ try {
     if ($versionText -notmatch "(?m)(^|\s)$([regex]::Escape($quantumToken))(\s|$)") {
         throw "The executable does not report the expected quantum configuration $quantumToken"
     }
+    $inputDimensions = [string](& $isolatedBinary identify -format '%wx%h' input.png)
+    if ($LASTEXITCODE -ne 0 -or $inputDimensions.Trim() -eq '') {
+        throw 'Could not identify the input fixture'
+    }
     $formatListing = & $isolatedBinary -list format
     if ($LASTEXITCODE -ne 0) { throw 'magick -list format failed' }
     $formatListing | Tee-Object -FilePath (Join-Path $reportDirectory 'formats.txt') | Out-Null
@@ -364,7 +368,7 @@ try {
         & $isolatedBinary input.png "output.$format"
         if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) write failed" }
         $dimensions = [string](& $isolatedBinary identify -format '%wx%h' "output.$format")
-        if ($LASTEXITCODE -ne 0 -or $dimensions.Trim() -ne '400x300') {
+        if ($LASTEXITCODE -ne 0 -or $dimensions.Trim() -ne $inputDimensions.Trim()) {
             throw "$($format.ToUpperInvariant()) write produced an unreadable image ($dimensions)"
         }
         & $isolatedBinary "output.$format" "verify-$format.png"
