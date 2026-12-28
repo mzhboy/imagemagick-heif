@@ -38,3 +38,53 @@ jobs:
         with:
           name: linux-foundation-${{ matrix.platform }}-${{ matrix.quantum }}
           path: build/reports/*.json
+
+  phase2-q16:
+    name: Phase 2 Linux x86_64 musl Q16
+    runs-on: ubuntu-latest
+    container:
+      image: alpine:3.22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install musl build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk add --no-cache \
+            autoconf \
+            automake \
+            bash \
+            binutils \
+            build-base \
+            cmake \
+            curl \
+            file \
+            git \
+            libjpeg-turbo-dev \
+            libjpeg-turbo-static \
+            libpng-dev \
+            libpng-static \
+            libtool \
+            libwebp-dev \
+            libwebp-static \
+            make \
+            pkgconf \
+            python3 \
+            tiff-dev \
+            zlib-dev \
+            zlib-static
+      - name: Build and verify Phase 2 target
+        shell: bash
+        env:
+          IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
+          TARGET_ARCH: x86_64
+          TARGET_LIBC: musl
+        run: ./scripts/imagemagick/build-phase2-linux-x86_64.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imagemagick-linux-x86_64-musl-static-Q16
+          path: |
+            build/phase2-linux-x86_64-q16/artifacts/*
+            build/phase2-linux-x86_64-q16/reports/*

@@ -9,17 +9,29 @@ ENV BUILD_ARCH=x86_64 \
 
 RUN apk add --no-cache \
     bash \
+    autoconf \
+    automake \
+    binutils \
     build-base \
     cmake \
     curl \
     file \
     git \
+    libjpeg-turbo-dev \
+    libjpeg-turbo-static \
+    libpng-dev \
+    libpng-static \
     libtool \
+    libwebp-dev \
+    libwebp-static \
     linux-headers \
     make \
-    ninja \
+    pkgconf \
     python3 \
     tar \
+    tiff-dev \
+    zlib-dev \
+    zlib-static \
     xz
 
 WORKDIR /src
