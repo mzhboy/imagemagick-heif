@@ -8,16 +8,21 @@ ENV BUILD_ARCH=arm64 \
     TARGET_TRIPLE=aarch64-linux-musl
 
 RUN apk add --no-cache \
+    autoconf \
+    automake \
     bash \
+    binutils \
     build-base \
+    ca-certificates \
     cmake \
     curl \
     file \
     git \
+    libstdc++-dev \
     libtool \
-    linux-headers \
     make \
-    ninja \
+    perl \
+    pkgconf \
     python3 \
     tar \
     xz

@@ -11,11 +11,17 @@ binary="$1"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf "$temporary_directory"' EXIT
 cp "$binary" "$temporary_directory/magick"
-unset MAGICK_HOME MAGICK_CONFIGURE_PATH MAGICK_CODER_MODULE_PATH MAGICK_FILTER_MODULE_PATH
-(
-  cd "$temporary_directory"
-  ./magick -version
-  ./magick -size 32x32 xc:skyblue smoke.png
-  ./magick identify smoke.png
-)
+chmod +x "$temporary_directory/magick"
+env -i \
+  PATH=/usr/bin:/bin \
+  HOME="$temporary_directory" \
+  TMPDIR="$temporary_directory" \
+  sh -c '
+    set -eu
+    cd "$1"
+    ./magick -version
+    ./magick -list format >/dev/null
+    ./magick -size 32x32 xc:skyblue smoke.png
+    ./magick identify smoke.png
+  ' sh "$temporary_directory"
 printf 'Single-file runtime smoke test passed for %s\n' "$binary"

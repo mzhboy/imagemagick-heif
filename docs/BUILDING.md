@@ -1,22 +1,53 @@
 # Building
 
-The first implementation phase separates dependency compilation from ImageMagick compilation. This keeps each static archive, source checksum, and compiler choice visible in build metadata.
+The project builds third-party dependencies from pinned source archives and compiles ImageMagick against an isolated dependency prefix. Every archive checksum, dependency version, compiler choice, and verification result is recorded in the build reports.
 
 ## Linux
 
-Use a musl toolchain or an Alpine build environment. Provide an ImageMagick source checkout and an isolated install prefix.
+The release entry point is `scripts/imagemagick/build-linux-static.sh`. It builds all current Linux dependencies statically, builds ImageMagick with `--enable-zero-configuration`, strips debug information, hides the dependency prefix, and verifies the final executable before reporting success.
+
+Run it in a native musl environment such as Alpine 3.22:
 
 ```bash
-./scripts/imagemagick/build-linux.sh \
-  --source /path/to/ImageMagick \
-  --prefix "$PWD/build/prefix" \
+./scripts/imagemagick/build-linux-static.sh \
   --target-arch x86_64 \
-  --quantum Q16
+  --quantum Q16 \
+  --build-root "$PWD/tmp/build-linux-x86_64-Q16"
 ```
 
-The script configures static libraries, disables ImageMagick modules, removes debug information from the installed executable, and leaves configure and build logs in the build directory.
+The repository provides matching Alpine images for local use:
 
-The first phase does not claim that every optional codec is linked. The dependency prefix must be populated and inspected before enabling a release target.
+```bash
+docker build -t imagemagick-linux-x86_64 -f docker/linux-musl-x86_64/Dockerfile .
+docker run --rm -v "$PWD:$PWD" -w "$PWD" imagemagick-linux-x86_64 \
+  ./scripts/imagemagick/build-linux-static.sh \
+  --target-arch x86_64 \
+  --quantum Q16 \
+  --build-root "$PWD/tmp/build-linux-x86_64-Q16"
+```
+
+Use `docker/linux-musl-arm64/Dockerfile` with `--platform linux/arm64` on an ARM64 host for the ARM64 target. The CI matrix runs ARM64 jobs natively on `ubuntu-24.04-arm`, so no emulation is required.
+
+The script accepts these environment variables or equivalent CLI options:
+
+- `TARGET_ARCH` / `--target-arch`: `x86_64` or `arm64`, with matching `x86_64-linux-musl` or `aarch64-linux-musl` triples.
+- `QUANTUM` / `--quantum`: `Q8`, `Q16`, or `Q16-HDRI`.
+- `IMAGEMAGICK_REF` / `--imagemagick-ref`: defaults to the pinned manifest ref. A different ref requires `IMAGEMAGICK_SOURCE_SHA256`; the script refuses unpinned downloads.
+- `BUILD_ROOT`, `SOURCE_CACHE`, `ARTIFACT_DIRECTORY`, `REPORT_DIRECTORY`, and `PREFIX_DIRECTORY`: build layout overrides.
+- `JOBS` / `--jobs`: parallel build jobs.
+- `CC`, `CXX`, `AR`, `RANLIB`, and `STRIP`: compiler and binutils commands. A musl cross toolchain can be used by pointing these variables at the corresponding `x86_64-linux-musl-*` or `aarch64-linux-musl-*` tools.
+
+All generated files, including `TMPDIR`, stay under `BUILD_ROOT`. The script writes `sources/`, `work/`, `tmp/`, `tools/`, `prefix/`, `artifacts/`, and `reports/` there. Release artifacts use the fixed name `imagemagick-linux-<arch>-musl-static-<quantum>` and are accompanied by `.sha256`, `BUILDINFO.json`, `FORMATS.json`, `debug-info-report.json`, `build-report.json`, configure logs, and link diagnostics.
+
+The CI workflow `.github/workflows/build-linux.yml` builds all six Linux targets. Each job checks out on the Ubuntu host, runs the build in an `alpine:3.22` container matching the runner architecture, and uploads the artifact and reports with the fixed target name.
+
+`scripts/imagemagick/build-linux.sh` is retained as a lower-level helper for compiling ImageMagick against an already-populated static prefix. It is not used by the release CI path.
+
+## Runtime configuration
+
+Linux builds use ImageMagick's upstream `--enable-zero-configuration` option. The executable does not load coder modules, filter modules, `delegates.xml`, `colors.xml`, `type.xml`, or an external `policy.xml`. Review [SECURITY.md](SECURITY.md) before processing untrusted input.
+
+Current Linux builds link PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, and GIF read/write support. Little CMS, JPEG XL, LibRaw, and JPEG 2000 are not yet linked and are disabled explicitly during configure.
 
 ## Windows
 

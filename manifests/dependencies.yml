@@ -7,67 +7,84 @@ dependencies:
   zlib:
     version: 1.4
     repository: https://github.com/madler/zlib
+    source_url: https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
     source_archive: tmp/dependencies/zlib.tar.gz
     sha256: 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
     license: Zlib
     build_system: cmake
     static: true
-    status: cached
+    status: pinned
   libjpeg-turbo:
     version: 3.2.2
     repository: https://github.com/libjpeg-turbo/libjpeg-turbo
+    source_url: https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz
     source_archive: tmp/dependencies/jpeg.tar.gz
     sha256: 6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a
     license: IJG AND BSD-3-Clause AND Zlib
     build_system: cmake
     static: true
-    status: cached
+    status: pinned
   libpng:
     version: 1.6.59
     repository: https://github.com/pnggroup/libpng
+    source_url: https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.59.tar.gz
     source_archive: tmp/dependencies/png.tar.gz
     sha256: 2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5
     license: libpng AND Zlib
     build_system: cmake
     static: true
-    status: cached
+    status: pinned
   libtiff:
     version: 4.7.2
     repository: https://gitlab.com/libtiff/libtiff
+    source_url: https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz
     source_archive: tmp/dependencies/tiff.tar.gz
     sha256: 672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a
     license: libtiff
     build_system: cmake
     static: true
-    status: cached
+    status: pinned
   libwebp:
     version: 1.6.0
     repository: https://chromium.googlesource.com/webm/libwebp
+    source_url: https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz
     source_archive: tmp/dependencies/webp.tar.gz
     sha256: 93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136
     license: BSD-3-Clause
     build_system: cmake
     static: true
-    status: cached
+    status: pinned
+  zstd:
+    version: 1.5.7
+    repository: https://github.com/facebook/zstd
+    source_url: https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+    source_archive: tmp/dependencies/zstd.tar.gz
+    sha256: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+    license: BSD-3-Clause OR GPL-2.0-only
+    build_system: cmake
+    static: true
+    status: pinned
   libde265:
     version: 1.1.3
     repository: https://github.com/strukturag/libde265
+    source_url: https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz
     source_archive: tmp/dependencies/de265.tar.gz
     sha256: 554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905
     license: LGPL-3.0-or-later AND MIT
     build_system: cmake
     static: true
-    status: cached
+    status: pinned
   libheif:
     version: 1.23.7
     repository: https://github.com/strukturag/libheif
+    source_url: https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
     source_archive: tmp/dependencies/heif.tar.gz
     sha256: f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475
     license: LGPL-3.0-only AND MIT
     build_system: cmake
     static: true
     plugins: false
-    status: cached
+    status: pinned
   x265:
     version: 4.4
     repository: https://github.com/Multicorewareinc/x265
@@ -75,6 +92,17 @@ dependencies:
     source_archive: tmp/dependencies/x265-4.4.tar.gz
     sha256: b33b181351b004994cc02a92b4d24f389c2d666caf5edb8a96a43422e0989aee
     license: GPL-2.0-or-later
+    build_system: cmake
+    static: true
+    status: pinned
+  aom:
+    version: 3.15.3
+    repository: https://github.com/ImageMagick/aom
+    source_url: https://github.com/ImageMagick/aom/archive/ba117e742558a0565672ab9fc675e78789070ba6.tar.gz
+    source_archive: tmp/dependencies/aom.tar.gz
+    source_commit: ba117e742558a0565672ab9fc675e78789070ba6
+    sha256: 68512289fbc601c8d7024c2d1cdfdeef1ef45c2637c427f92c33b0e3ac110060
+    license: BSD-2-Clause AND AOM-Patent-License-1.0
     build_system: cmake
     static: true
     status: pinned

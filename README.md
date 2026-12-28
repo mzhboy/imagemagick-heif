@@ -1,8 +1,8 @@
 # ImageMagick Static
 
-Build automation for portable ImageMagick binaries with static third-party dependencies.
+Build automation for portable ImageMagick executables with statically linked third-party dependencies.
 
-The repository is being implemented in phases described in [PROJECT_SPEC.md](PROJECT_SPEC.md). The current first version provides the repository foundation, pinned local dependency metadata, build entry points, verification scripts, release metadata helpers, and GitHub Actions skeletons.
+The repository follows [PROJECT_SPEC.md](PROJECT_SPEC.md). The Linux musl and Windows x86_64/ARM64 build matrices are implemented, while release publication and the remaining codec integrations remain subsequent phases.
 
 ## Local commands
 
@@ -12,23 +12,26 @@ Validate the repository manifests and shell scripts with:
 ./scripts/validate.sh
 ```
 
-Build a Q16 Linux target from an ImageMagick source checkout with:
+Build a Linux musl static target inside the matching Alpine build image:
 
 ```bash
-./scripts/imagemagick/build-linux.sh \
-  --source /path/to/ImageMagick \
-  --prefix "$PWD/build/prefix" \
-  --quantum Q16
+docker build -t imagemagick-linux-x86_64 -f docker/linux-musl-x86_64/Dockerfile .
+docker run --rm -v "$PWD:$PWD" -w "$PWD" imagemagick-linux-x86_64 \
+  ./scripts/imagemagick/build-linux-static.sh \
+  --target-arch x86_64 \
+  --quantum Q16 \
+  --build-root "$PWD/tmp/build-linux-x86_64-Q16"
 ```
 
-The build script expects dependencies to be installed into the selected prefix. Dependency compilation is intentionally kept separate so every dependency can be recorded and verified independently.
+The script downloads and verifies the pinned archives in `manifests/dependencies.yml`, builds every third-party library statically, configures ImageMagick with `--enable-zero-configuration`, strips the executable, hides the dependency prefix, and runs static-link, debug-info, single-file, and image-format checks. See [docs/BUILDING.md](docs/BUILDING.md) for details.
 
 ## Current scope
 
-- Phase 1 repository foundation is implemented.
-- Linux build and verification entry points are ready for the first target.
+- Linux musl x86_64 and ARM64 static Q8, Q16, and Q16-HDRI builds are implemented in `scripts/imagemagick/build-linux-static.sh` and exercised by the `Build Linux musl` CI matrix on native x86_64 and ARM64 runners.
 - Windows x86_64 and ARM64 static Q8, Q16, and Q16-HDRI builds are implemented and exercised by the Windows CI matrix with isolated codec read/write checks.
-- The complete 12-target release matrix, remaining codec integration, and RAW support remain subsequent phases.
+- Linux targets statically link zlib, zstd, libjpeg-turbo, libpng, libtiff, libwebp, libde265, x265, libaom, and libheif. The resulting executable requires no external ImageMagick modules or configuration files.
+- Build reports include dependency provenance, `BUILDINFO.json`, `FORMATS.json`, debug-info results, and SHA-256 checksums.
+- Little CMS/ICC color management, JPEG XL, LibRaw, and JPEG 2000 integration remain planned and are not advertised as supported.
 
 No release artifact is advertised as complete until it has passed the verification scripts against the actual binary.
 

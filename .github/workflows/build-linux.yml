@@ -8,6 +8,11 @@ on:
         required: true
         default: 7.1.2-39
         type: string
+      imagemagick_source_sha256:
+        description: SHA256 for a source ref that differs from the pinned manifest
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -16,41 +21,41 @@ env:
   GIT_DEFAULT_HASH: sha256
 
 jobs:
-  foundation:
-    runs-on: ubuntu-latest
+  linux:
+    name: Linux ${{ matrix.target_arch }} musl ${{ matrix.quantum }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux-x86_64-musl, linux-arm64-musl]
+        target_arch: [x86_64, arm64]
         quantum: [Q8, Q16, Q16-HDRI]
+        include:
+          - target_arch: x86_64
+            runner: ubuntu-24.04
+            docker_platform: linux/amd64
+          - target_arch: arm64
+            runner: ubuntu-24.04-arm
+            docker_platform: linux/arm64
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
       - name: Validate target metadata
         run: ./scripts/validate.sh
-      - name: Record planned target
+      - name: Build and verify Linux static target
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+          QUANTUM: ${{ matrix.quantum }}
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+          BUILD_ROOT: ${{ github.workspace }}/build/linux-${{ matrix.target_arch }}-${{ matrix.quantum }}
+          SOURCE_CACHE: ${{ github.workspace }}/build/source-cache
+          IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
+          IMAGEMAGICK_SOURCE_SHA256: ${{ inputs.imagemagick_source_sha256 }}
+          JOBS: "2"
         run: |
-          mkdir -p build/reports
-          printf '{"platform":"%s","quantum":"%s","status":"phase-1-foundation"}\n' \
-            '${{ matrix.platform }}' '${{ matrix.quantum }}' > "build/reports/${{ matrix.platform }}-${{ matrix.quantum }}.json"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-foundation-${{ matrix.platform }}-${{ matrix.quantum }}
-          path: build/reports/*.json
-
-  phase2-q16:
-    name: Phase 2 Linux x86_64 musl Q16
-    runs-on: ubuntu-latest
-    container:
-      image: alpine:3.22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: Install musl build dependencies
-        shell: sh
-        run: |
+          set -euo pipefail
+          container_script=$(cat <<'SH'
           set -euo pipefail
           apk add --no-cache \
             autoconf \
@@ -58,74 +63,42 @@ jobs:
             bash \
             binutils \
             build-base \
+            ca-certificates \
             cmake \
             curl \
             file \
             git \
-            libjpeg-turbo-dev \
-            libjpeg-turbo-static \
-            libpng-dev \
-            libpng-static \
+            libstdc++-dev \
             libtool \
-            libwebp-dev \
-            libwebp-static \
             make \
-            ninja \
+            perl \
             pkgconf \
             python3 \
-            tiff-dev \
-            zlib-dev \
-            zlib-static
-      - name: Build static TIFF and Zstandard dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          prefix="$GITHUB_WORKSPACE/build/phase2-dependencies"
-          mkdir -p "$prefix/src" "$prefix/install"
-          curl --fail --location --retry 3 --output "$prefix/src/tiff.tar.gz" \
-            https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz
-          curl --fail --location --retry 3 --output "$prefix/src/zstd.tar.gz" \
-            https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
-          tar -xzf "$prefix/src/tiff.tar.gz" -C "$prefix/src"
-          tar -xzf "$prefix/src/zstd.tar.gz" -C "$prefix/src"
-          cmake -S "$prefix/src/zstd-1.5.7/build/cmake" -B "$prefix/zstd-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$prefix/install" \
-            -DZSTD_BUILD_PROGRAMS=OFF \
-            -DZSTD_BUILD_TESTS=OFF \
-            -DZSTD_BUILD_SHARED=OFF \
-            -DZSTD_BUILD_STATIC=ON
-          cmake --build "$prefix/zstd-build" --parallel
-          cmake --install "$prefix/zstd-build"
-          cmake -S "$prefix/src/tiff-4.7.2" -B "$prefix/tiff-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$prefix/install" \
-            -DBUILD_SHARED_LIBS=OFF \
-            -Dtiff-tools=OFF \
-            -Dtiff-tests=OFF \
-            -Dtiff-contrib=OFF \
-            -Dtiff-docs=OFF \
-            -Djbig=OFF \
-            -Dlzma=OFF \
-            -Dzstd=ON \
-            -DZSTD_LIBRARY="$prefix/install/lib/libzstd.a" \
-            -DZSTD_INCLUDE_DIR="$prefix/install/include"
-          cmake --build "$prefix/tiff-build" --parallel
-          cmake --install "$prefix/tiff-build"
-          echo "PKG_CONFIG_PATH=$prefix/install/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-          echo "CPPFLAGS=-I$prefix/install/include ${CPPFLAGS:-}" >> "$GITHUB_ENV"
-          echo "LDFLAGS=-L$prefix/install/lib ${LDFLAGS:-}" >> "$GITHUB_ENV"
-      - name: Build and verify Phase 2 target
-        shell: bash
-        env:
-          IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
-          TARGET_ARCH: x86_64
-          TARGET_LIBC: musl
-        run: ./scripts/imagemagick/build-phase2-linux-x86_64.sh
+            tar \
+            xz
+          export TMPDIR="$BUILD_ROOT/tmp"
+          mkdir -p "$TMPDIR"
+          /bin/bash ./scripts/imagemagick/build-linux-static.sh
+          SH
+          )
+          docker run --rm \
+            --platform "$DOCKER_PLATFORM" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -w "$GITHUB_WORKSPACE" \
+            -e TARGET_ARCH \
+            -e QUANTUM \
+            -e BUILD_ROOT \
+            -e SOURCE_CACHE \
+            -e IMAGEMAGICK_REF \
+            -e IMAGEMAGICK_SOURCE_SHA256 \
+            -e JOBS \
+            alpine:3.22 \
+            sh -c "$container_script"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: imagemagick-linux-x86_64-musl-static-Q16
+          name: imagemagick-linux-${{ matrix.target_arch }}-musl-static-${{ matrix.quantum }}
+          if-no-files-found: warn
           path: |
-            build/phase2-linux-x86_64-q16/artifacts/*
-            build/phase2-linux-x86_64-q16/reports/*
+            build/linux-${{ matrix.target_arch }}-${{ matrix.quantum }}/artifacts/*
+            build/linux-${{ matrix.target_arch }}-${{ matrix.quantum }}/reports/*

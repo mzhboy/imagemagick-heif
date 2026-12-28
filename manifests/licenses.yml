@@ -7,9 +7,11 @@ dependencies:
   libpng: libpng AND Zlib
   libtiff: libtiff
   libwebp: BSD-3-Clause
+  zstd: BSD-3-Clause OR GPL-2.0-only
   libde265: LGPL-3.0-or-later AND MIT
   libheif: LGPL-3.0-only AND MIT
   x265: GPL-2.0-or-later
+  aom: BSD-2-Clause AND AOM-Patent-License-1.0
   lcms2: MIT
   libjxl: BSD-3-Clause
   libraw: LGPL-2.1-or-later OR CDDL-1.0

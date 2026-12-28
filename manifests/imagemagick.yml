@@ -4,9 +4,10 @@ upstream:
   repository: https://github.com/ImageMagick/ImageMagick
   version: 7.1.2-39
   ref: 7.1.2-39
-  source_sha256: null
-  source_sha256_verified: false
-  provenance_note: Version observed in the local portable ImageMagick fixtures. Replace with the verified source archive checksum before a release.
+  source_url: https://github.com/ImageMagick/ImageMagick/archive/refs/tags/7.1.2-39.tar.gz
+  source_sha256: 963130f248a8282fc5caa3cb65b1dada8cd6092229b08976839a24c9ee5a5f74
+  source_sha256_verified: true
+  provenance_note: Checksum verified locally against the downloaded GitHub tag archive.
 build:
   configure:
     - --enable-static
