@@ -85,6 +85,7 @@ log_info "Configuring ImageMagick ${imagemagick_ref} Q16 for Linux musl x86_64"
 ./configure "${configure_args[@]}" LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/configure.log"
 log_info "Compiling ImageMagick with $jobs jobs"
 make -j"$jobs" V=1 LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/build.log"
+make -n V=1 -W utilities/magick > "$report_directory/link-dry-run.log" || true
 make install V=1 LDFLAGS="$LDFLAGS" LIBS="$LIBS" | tee "$report_directory/install.log"
 popd >/dev/null
 
@@ -95,6 +96,9 @@ strip --strip-all "$binary"
 artifact="$artifact_directory/imagemagick-linux-x86_64-musl-static-Q16"
 cp "$binary" "$artifact"
 chmod +x "$artifact"
+file "$artifact" | tee "$report_directory/file.txt"
+readelf -l "$artifact" > "$report_directory/program-headers.txt"
+readelf -d "$artifact" > "$report_directory/dynamic-section.txt" 2>&1 || true
 
 log_info "Verifying static ELF"
 "$repository_root/scripts/verify/verify-static-linux.sh" "$artifact"
