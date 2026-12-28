@@ -332,7 +332,7 @@ Copy-Item $binary $artifact -Force
 
 $testDirectory = Join-Path $buildRoot 'isolated-test'
 New-Item -ItemType Directory -Force -Path $testDirectory | Out-Null
-Copy-Item (Join-Path $repositoryRoot 'sample\sample-boat-400x300.png') (Join-Path $testDirectory 'input.png')
+Copy-Item (Join-Path $repositoryRoot 'sample\sample-boat-800x600.png') (Join-Path $testDirectory 'input.png')
 $isolatedBinary = Join-Path $testDirectory 'magick.exe'
 Copy-Item $binary $isolatedBinary -Force
 Remove-Item Env:MAGICK_HOME, Env:MAGICK_CONFIGURE_PATH, Env:MAGICK_CODER_MODULE_PATH, Env:MAGICK_FILTER_MODULE_PATH -ErrorAction SilentlyContinue
