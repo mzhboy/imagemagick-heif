@@ -83,6 +83,7 @@ jobs:
           TARGET_LIBC: musl
         run: ./scripts/imagemagick/build-phase2-linux-x86_64.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: imagemagick-linux-x86_64-musl-static-Q16
           path: |
