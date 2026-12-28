@@ -37,7 +37,7 @@ The script accepts these environment variables or equivalent CLI options:
 - `JOBS` / `--jobs`: parallel build jobs.
 - `CC`, `CXX`, `AR`, `RANLIB`, and `STRIP`: compiler and binutils commands. A musl cross toolchain can be used by pointing these variables at the corresponding `x86_64-linux-musl-*` or `aarch64-linux-musl-*` tools.
 
-All generated files, including `TMPDIR`, stay under `BUILD_ROOT`. The script writes `sources/`, `work/`, `tmp/`, `tools/`, `prefix/`, `artifacts/`, and `reports/` there. Release artifacts use the fixed name `imagemagick-linux-<arch>-musl-static-<quantum>` and are accompanied by `.sha256`, `BUILDINFO.json`, `FORMATS.json`, `debug-info-report.json`, `build-report.json`, configure logs, and link diagnostics.
+All generated files, including `TMPDIR`, stay under `BUILD_ROOT`. The script writes `sources/`, `work/`, `tmp/`, `tools/`, `prefix/`, `artifacts/`, and `reports/` there. Release artifacts use the fixed name `imagemagick-linux-<arch>-musl-static-<quantum>` and are accompanied by `.sha256`, `BUILDINFO.json`, `FORMATS.json`, `ICC.json`, `RAW.json`, `debug-info-report.json`, `build-report.json`, configure logs, and link diagnostics.
 
 The CI workflow `.github/workflows/build-linux.yml` builds all six Linux targets. Each job checks out on the Ubuntu host, runs the build in an `alpine:3.22` container matching the runner architecture, and uploads the artifact and reports with the fixed target name.
 
@@ -47,7 +47,7 @@ The CI workflow `.github/workflows/build-linux.yml` builds all six Linux targets
 
 Linux builds use ImageMagick's upstream `--enable-zero-configuration` option. The executable does not load coder modules, filter modules, `delegates.xml`, `colors.xml`, `type.xml`, or an external `policy.xml`. Review [SECURITY.md](SECURITY.md) before processing untrusted input.
 
-Current Linux builds link PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, and GIF read/write support. Little CMS, JPEG XL, LibRaw, and JPEG 2000 are not yet linked and are disabled explicitly during configure.
+Current Linux builds link PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JPEG XL, JP2, and J2K read/write support, plus read-only RAW decoding through LibRaw. Little CMS provides RGB and CMYK profile transformations. ICC transformation tests use the upstream Little CMS testbed profiles from the pinned source archive; those test profiles are not bundled into the executable or distributed as release profile assets. RAW tests decode the CC0 fixtures in `tests/fixtures/raw/` and verify that output PNG dimensions match the source. SVG, font/FreeType, PDF/PostScript, and other external-resource formats remain disabled.
 
 ## Windows
 

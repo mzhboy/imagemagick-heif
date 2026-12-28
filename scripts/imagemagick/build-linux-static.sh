@@ -252,7 +252,7 @@ extract_archive() {
   local destination="$sources_directory/$name"
   rm -rf "$destination"
   mkdir -p "$destination"
-  tar -xzf "$archive" -C "$destination" --strip-components=1
+  tar --no-same-owner -xzf "$archive" -C "$destination" --strip-components=1
   printf '%s\n' "$destination"
 }
 
@@ -290,6 +290,7 @@ cmake_build() {
       -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
       -DCMAKE_EXE_LINKER_FLAGS="-no-pie" \
       -DCMAKE_FIND_ROOT_PATH="$prefix_directory" \
+      -DCMAKE_PREFIX_PATH="$prefix_directory" \
       -DPKG_CONFIG_EXECUTABLE="$pkg_config_wrapper" \
       "$@"
   log_info "Building $project with $jobs jobs"
@@ -412,6 +413,41 @@ cmake_build libtiff "$tiff_source" \
 verify_static_library libtiff.a
 verify_package_version libtiff-4 "$(dependency_value libtiff version)"
 
+lcms_source="$(prepare_dependency lcms2 lcms2.tar.gz)"
+cmake_build lcms2 "$lcms_source" \
+  -DLCMS2_BUILD_SHARED=OFF \
+  -DLCMS2_BUILD_STATIC=ON \
+  -DLCMS2_BUILD_TOOLS=OFF \
+  -DLCMS2_BUILD_TESTS=OFF \
+  -DLCMS2_WITH_FASTFLOAT=OFF \
+  -DLCMS2_WITH_THREADED_PLUGIN=OFF
+verify_static_library liblcms2.a
+verify_package_version lcms2 "$(dependency_value lcms2 version)"
+
+brotli_source="$(prepare_dependency brotli brotli.tar.gz)"
+cmake_build brotli "$brotli_source" \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DBROTLI_DISABLE_TESTS=ON \
+  -DBROTLI_BUILD_TOOLS=OFF \
+  -DBROTLI_BUNDLED_MODE=OFF
+verify_static_library libbrotlicommon.a
+verify_static_library libbrotlidec.a
+verify_static_library libbrotlienc.a
+verify_package_version libbrotlicommon "$(dependency_value brotli version)"
+verify_package_version libbrotlidec "$(dependency_value brotli version)"
+verify_package_version libbrotlienc "$(dependency_value brotli version)"
+
+highway_source="$(prepare_dependency highway highway.tar.gz)"
+cmake_build highway "$highway_source" \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DHWY_FORCE_STATIC_LIBS=ON \
+  -DHWY_ENABLE_CONTRIB=OFF \
+  -DHWY_ENABLE_EXAMPLES=OFF \
+  -DHWY_ENABLE_TESTS=OFF \
+  -DBUILD_TESTING=OFF
+verify_static_library libhwy.a
+verify_package_version libhwy "$(dependency_value highway version)"
+
 de265_source="$(prepare_dependency libde265 de265.tar.gz)"
 cmake_build libde265 "$de265_source" \
   -DBUILD_SHARED_LIBS=OFF \
@@ -464,6 +500,38 @@ cmake_build aom "$aom_source" \
 verify_static_library libaom.a
 verify_package_version aom "$(dependency_value aom version)"
 
+jxl_source="$(prepare_dependency libjxl jxl.tar.gz)"
+cmake_build libjxl "$jxl_source" \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DJPEGXL_STATIC=ON \
+  -DBUILD_TESTING=OFF \
+  -DJPEGXL_VERSION="$(dependency_value libjxl version)" \
+  -DJPEGXL_ENABLE_TOOLS=OFF \
+  -DJPEGXL_ENABLE_DEVTOOLS=OFF \
+  -DJPEGXL_ENABLE_BENCHMARK=OFF \
+  -DJPEGXL_ENABLE_EXAMPLES=OFF \
+  -DJPEGXL_ENABLE_JNI=OFF \
+  -DJPEGXL_ENABLE_MANPAGES=OFF \
+  -DJPEGXL_ENABLE_DOXYGEN=OFF \
+  -DJPEGXL_ENABLE_SJPEG=OFF \
+  -DJPEGXL_ENABLE_OPENEXR=OFF \
+  -DJPEGXL_ENABLE_VIEWERS=OFF \
+  -DJPEGXL_ENABLE_TCMALLOC=OFF \
+  -DJPEGXL_ENABLE_PLUGINS=OFF \
+  -DJPEGXL_ENABLE_FUZZERS=OFF \
+  -DJPEGXL_ENABLE_SKCMS=OFF \
+  -DJPEGXL_FORCE_SYSTEM_LCMS2=ON \
+  -DJPEGXL_FORCE_SYSTEM_BROTLI=ON \
+  -DJPEGXL_FORCE_SYSTEM_HWY=ON \
+  -DJPEGXL_ENABLE_LTO=OFF \
+  -DJPEGXL_WARNINGS_AS_ERRORS=OFF
+verify_static_library libjxl.a
+verify_static_library libjxl_cms.a
+verify_static_library libjxl_threads.a
+verify_package_version libjxl "$(dependency_value libjxl version)"
+verify_package_version libjxl_cms "$(dependency_value libjxl version)"
+verify_package_version libjxl_threads "$(dependency_value libjxl version)"
+
 heif_source="$(prepare_dependency libheif heif.tar.gz)"
 cmake_build libheif "$heif_source" \
   -DBUILD_SHARED_LIBS=OFF \
@@ -502,6 +570,50 @@ cmake_build libheif "$heif_source" \
 verify_static_library libheif.a
 verify_package_version libheif "$(dependency_value libheif version)"
 
+libraw_source="$(prepare_dependency libraw libraw.tar.gz)"
+log_info "Configuring libraw"
+pushd "$libraw_source" >/dev/null
+run_logged "$report_directory/configure-libraw.log" \
+  ./configure \
+    --prefix="$prefix_directory" \
+    --host="$compiler_triple" \
+    --disable-shared \
+    --enable-static \
+    --disable-dependency-tracking \
+    --disable-openmp \
+    --disable-examples \
+    --enable-jpeg \
+    --enable-zlib \
+    --enable-lcms
+log_info "Building libraw with $jobs jobs"
+run_logged "$report_directory/build-libraw.log" \
+  make -j"$jobs" V=1
+log_info "Installing libraw"
+run_logged "$report_directory/install-libraw.log" \
+  make install
+popd >/dev/null
+verify_static_library libraw_r.a
+verify_package_version libraw_r "$(dependency_value libraw version)"
+rm -f "$prefix_directory/lib/libraw.la" "$prefix_directory/lib/libraw_r.la"
+libraw_pc="$prefix_directory/lib/pkgconfig/libraw_r.pc"
+[[ -f "$libraw_pc" ]] || die "libraw pkg-config file was not installed: $libraw_pc"
+if ! grep -q '^Requires:.*zlib' "$libraw_pc"; then
+  sed -i '/^Requires:/s/$/ zlib/' "$libraw_pc"
+fi
+grep -q '^Requires:.*zlib' "$libraw_pc" \
+  || die "Failed to add zlib to $libraw_pc"
+
+openjpeg_source="$(prepare_dependency openjpeg openjpeg.tar.gz)"
+cmake_build openjpeg "$openjpeg_source" \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DBUILD_STATIC_LIBS=ON \
+  -DBUILD_CODEC=OFF \
+  -DBUILD_TESTING=OFF \
+  -DBUILD_DOC=OFF \
+  -DBUILD_JPIP=OFF
+verify_static_library libopenjp2.a
+verify_package_version libopenjp2 "$(dependency_value openjpeg version)"
+
 shared_libraries="$(find "$prefix_directory/lib" -maxdepth 1 -name '*.so*' -print)"
 [[ -z "$shared_libraries" ]] || die "Shared libraries were installed into the static prefix: $shared_libraries"
 
@@ -515,7 +627,11 @@ from pathlib import Path
 
 source = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 target = Path(sys.argv[2])
-built = ["zlib", "zstd", "libjpeg-turbo", "libpng", "libwebp", "libtiff", "libde265", "x265", "aom", "libheif"]
+built = [
+    "zlib", "zstd", "libjpeg-turbo", "libpng", "libwebp", "libtiff",
+    "lcms2", "brotli", "highway", "libde265", "x265", "aom", "libjxl",
+    "libheif", "libraw", "openjpeg",
+]
 records = []
 for name in built:
     entry = source[name]
@@ -575,18 +691,19 @@ configure_args=(
   "--with-quantum-depth=$quantum_depth"
   "$hdri_flag"
   "--with-heic=yes"
+  "--with-jxl=yes"
   "--with-jpeg=yes"
+  "--with-lcms=yes"
   "--with-png=yes"
+  "--with-raw=yes"
   "--with-tiff=yes"
+  "--with-openjp2=yes"
   "--with-webp=yes"
   "--with-zlib=yes"
   "--with-zstd=yes"
   "--without-bzlib"
   "--without-lzma"
   "--without-zip"
-  "--without-jxl"
-  "--without-lcms"
-  "--without-raw"
   "--without-rsvg"
   "--without-xml"
   "--without-freetype"
@@ -597,7 +714,6 @@ configure_args=(
   "--without-gslib"
   "--without-perl"
   "--without-magick-plus-plus"
-  "--without-openjp2"
   "--without-jbig"
   "--without-lqr"
   "--without-pango"
@@ -669,6 +785,20 @@ log_info "Verifying format read/write paths"
 python3 "$repository_root/scripts/verify/verify-formats.py" "$artifact" \
   --output "$report_directory/FORMATS.json" \
   > "$report_directory/formats-verification.txt"
+log_info "Verifying ICC color management"
+lcms_profile_directory="$sources_directory/lcms2/testbed"
+"$repository_root/scripts/verify/verify-icc.sh" "$artifact" \
+  --rgb "$lcms_profile_directory/ibm-t61.icc" \
+  --rgb-alt "$lcms_profile_directory/crayons.icc" \
+  --cmyk "$lcms_profile_directory/test1.icc" \
+  --output "$report_directory/ICC.json" \
+  | tee "$report_directory/icc-verification.txt"
+log_info "Verifying genuine RAW decoding"
+python3 "$repository_root/scripts/verify/verify-raw.py" "$artifact" \
+  "$repository_root/tests/fixtures/raw" \
+  --require \
+  --output "$report_directory/RAW.json" \
+  > "$report_directory/raw-verification.txt"
 
 log_info "Generating build metadata"
 (cd "$artifact_directory" && sha256sum "$artifact_name" > "$artifact_name.sha256")
@@ -718,6 +848,8 @@ python3 - \
   "$artifact" \
   "$report_directory/FORMATS.json" \
   "$report_directory/debug-info-report.json" \
+  "$report_directory/ICC.json" \
+  "$report_directory/RAW.json" \
   "$target_arch" \
   "$target_triple" \
   "$quantum" \
@@ -735,6 +867,8 @@ from pathlib import Path
     artifact_path,
     formats_path,
     debug_path,
+    icc_path,
+    raw_path,
     architecture,
     target_triple,
     quantum,
@@ -746,6 +880,9 @@ from pathlib import Path
 artifact = Path(artifact_path)
 formats = json.loads(Path(formats_path).read_text(encoding="utf-8"))
 debug = json.loads(Path(debug_path).read_text(encoding="utf-8"))
+icc = json.loads(Path(icc_path).read_text(encoding="utf-8"))
+raw = json.loads(Path(raw_path).read_text(encoding="utf-8"))
+icc_tests = icc.get("icc", {})
 
 def digest(path: Path) -> str:
     value = hashlib.sha256()
@@ -781,7 +918,15 @@ report = {
         "debug_info_present": bool(debug.get("debug_info_present")),
         "single_file_execution": True,
         "formats_passed": formats.get("all_required_passed"),
+        "format_count": len(formats.get("tests", {})),
         "failed_formats": formats.get("failed", []),
+        "icc_delegate": icc.get("lcms", {}).get("enabled", False),
+        "icc_profile_tests_passed": all(
+            icc_tests.get(name, False)
+            for name in ("rgb_to_rgb", "rgb_to_cmyk", "cmyk_to_rgb")
+        ),
+        "raw_fixtures_passed": raw.get("all_required_passed"),
+        "raw_fixture_count": raw.get("fixture_count"),
     },
 }
 Path(report_path).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

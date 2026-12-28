@@ -107,29 +107,68 @@ dependencies:
     static: true
     status: pinned
   lcms2:
-    version: null
+    version: 2.20
     repository: https://github.com/mm2/Little-CMS
-    source_archive: null
-    sha256: null
+    source_url: https://github.com/mm2/Little-CMS/releases/download/lcms2.20/lcms2-2.20.tar.gz
+    source_archive: tmp/dependencies/lcms2.tar.gz
+    source_commit: 7717fce0d85447ef3b2df0cca2e99207c15eeecd
+    sha256: 18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
     license: MIT
     build_system: cmake
     static: true
-    status: planned
+    status: pinned
+  brotli:
+    version: 1.2.1
+    repository: https://github.com/google/brotli
+    source_url: https://github.com/google/brotli/archive/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d.tar.gz
+    source_archive: tmp/dependencies/brotli.tar.gz
+    source_commit: db24a98aed38a16de78cc05ca15cdd8dc2a0d92d
+    sha256: 113b9685dfc14dd2f3360d077283266eec2fbdfb0fe3e5600f11be151da0d68e
+    license: MIT
+    build_system: cmake
+    static: true
+    status: pinned
+  highway:
+    version: 1.2.0
+    repository: https://github.com/google/highway
+    source_url: https://github.com/google/highway/archive/457c891775a7397bdb0376bb1031e6e027af1c48.tar.gz
+    source_archive: tmp/dependencies/highway.tar.gz
+    source_commit: 457c891775a7397bdb0376bb1031e6e027af1c48
+    sha256: 5124b0501c98d9930dbb065bfa1a5bbbd59ce0f12facb7e1e33aaef01a5f1f1a
+    license: Apache-2.0
+    build_system: cmake
+    static: true
+    status: pinned
   libjxl:
-    version: null
+    version: 0.13.0
     repository: https://github.com/libjxl/libjxl
-    source_archive: null
-    sha256: null
+    source_url: https://github.com/libjxl/libjxl/archive/refs/tags/v0.13.0.tar.gz
+    source_archive: tmp/dependencies/jxl.tar.gz
+    source_commit: 5a7da83447212fe4900fc29ce97430b881caa67e
+    sha256: 24d18c9af2d1f5a17730b3f8d3f70a5c16e5ac303f5d9d5fe9dc00cf7ca82af2
     license: BSD-3-Clause
     build_system: cmake
     static: true
-    status: planned
+    status: pinned
   libraw:
-    version: null
+    version: 0.22.3
     repository: https://github.com/LibRaw/LibRaw
-    source_archive: null
-    sha256: null
-    license: LGPL-2.1-or-later OR CDDL-1.0
+    source_url: https://www.libraw.org/data/LibRaw-0.22.3.tar.gz
+    source_archive: tmp/dependencies/libraw.tar.gz
+    source_commit: cf02d66eb5c19d4e46df7aee0582e47a4918509a
+    sha256: 789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4
+    license: LGPL-2.1-only OR CDDL-1.0
     build_system: autotools
     static: true
-    status: planned
+    status: pinned
+  openjpeg:
+    version: 2.5.4
+    repository: https://github.com/uclouvain/openjpeg
+    source_url: https://github.com/uclouvain/openjpeg/archive/refs/tags/v2.5.4.tar.gz
+    source_archive: tmp/dependencies/openjpeg.tar.gz
+    source_commit: 6c4a29b00211eb0430fa0e5e890f1ce5c80f409f
+    sha256: a695fbe19c0165f295a8531b1e4e855cd94d0875d2f88ec4b61080677e27188a
+    license: BSD-2-Clause
+    build_system: cmake
+    static: true
+    status: pinned

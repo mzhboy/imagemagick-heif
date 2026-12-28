@@ -12,47 +12,52 @@ formats:
     priority: required
     dependency: libjpeg-turbo
     expected: read-write
-    status: planned
+    status: verified
   PNG:
     priority: required
     dependency: libpng
     expected: read-write
-    status: planned
+    status: verified
   TIFF:
     priority: required
     dependency: libtiff
     expected: read-write
-    status: planned
+    status: verified
   GIF:
     priority: required
-    dependency: giflib
+    dependency: imagemagick
     expected: read-write
-    status: planned
+    status: verified
   WebP:
     priority: required
     dependency: libwebp
     expected: read-write
-    status: planned
+    status: verified
   AVIF:
     priority: required
     dependency: libheif
     expected: read-write
-    status: planned
+    status: verified
   HEIC:
     priority: required
     dependency: libheif
     expected: read-write
-    status: planned
+    status: verified
   HEIF:
     priority: required
     dependency: libheif
     expected: read-write
-    status: planned
+    status: verified
   JXL:
     priority: required
     dependency: libjxl
     expected: read-write
-    status: planned
+    status: verified
+  JPEG2000:
+    priority: required
+    dependency: openjpeg
+    expected: read-write
+    status: verified
   BMP:
     priority: common
     dependency: imagemagick
@@ -67,4 +72,4 @@ formats:
     priority: important
     dependency: libraw
     expected: read-only
-    status: planned
+    status: verified

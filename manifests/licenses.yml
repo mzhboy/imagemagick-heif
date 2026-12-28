@@ -13,6 +13,9 @@ dependencies:
   x265: GPL-2.0-or-later
   aom: BSD-2-Clause AND AOM-Patent-License-1.0
   lcms2: MIT
+  brotli: MIT
+  highway: Apache-2.0
   libjxl: BSD-3-Clause
-  libraw: LGPL-2.1-or-later OR CDDL-1.0
+  libraw: LGPL-2.1-only OR CDDL-1.0
+  openjpeg: BSD-2-Clause
 note: License declarations are inventory metadata and must be checked against each source release before redistribution.

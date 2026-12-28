@@ -52,6 +52,21 @@ FORMAT_SPECS = {
         "extensions": ("heif",),
         "identified_formats": {"HEIC", "HEIF"},
     },
+    "jxl": {
+        "name": "JXL",
+        "extensions": ("jxl",),
+        "identified_formats": {"JXL"},
+    },
+    "jp2": {
+        "name": "JP2",
+        "extensions": ("jp2",),
+        "identified_formats": {"JP2"},
+    },
+    "j2k": {
+        "name": "J2K",
+        "extensions": ("j2k",),
+        "identified_formats": {"J2K"},
+    },
     "gif": {
         "name": "GIF",
         "extensions": ("gif",),
