@@ -81,7 +81,7 @@ Invoke-Native 'git' @('-C', $dependenciesDirectory, 'fetch', '--depth', '1', 'or
 Invoke-Native 'git' @('-C', $dependenciesDirectory, 'checkout', '--detach', $DependenciesRef)
 
 Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$imageMagickDirectory\.github\build\windows\download-configure.cmd`"")
-Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$dependenciesDirectory\clone-dependencies.cmd`"")
+Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$dependenciesDirectory\clone-dependencies.cmd`"") $dependenciesDirectory
 
 $configure = Join-Path $workspace 'Configure\Configure.Release.x64.exe'
 if ($Architecture -eq 'ARM64') {
