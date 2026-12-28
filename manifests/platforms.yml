@@ -22,7 +22,7 @@ platforms:
     os: windows
     architecture: arm64
     toolchain: msvc
-    runner: windows-2025
+    runner: windows-11-arm
     target_arch: ARM64
 matrix:
   - platform: linux-x86_64-musl

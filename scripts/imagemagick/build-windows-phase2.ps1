@@ -10,6 +10,9 @@ $ErrorActionPreference = 'Stop'
 if ($Jobs -le 0) { $Jobs = [Environment]::ProcessorCount }
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$hostArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+$vsHostArchitecture = if ($hostArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { 'arm64' } else { 'amd64' }
+$configureHostArchitecture = if ($hostArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { 'arm64' } elseif ($hostArchitecture -eq [System.Runtime.InteropServices.Architecture]::X86) { 'x86' } else { 'x64' }
 $buildRoot = Join-Path ${env:SystemDrive} 'imagemagick-phase2'
 $outputRoot = Join-Path $repositoryRoot 'build\phase2-windows'
 $workspace = Join-Path $buildRoot 'workspace'
@@ -64,11 +67,12 @@ function Get-VisualStudioVersion([string]$VsDevCmd) {
 function Invoke-VsCommand {
     param(
         [Parameter(Mandatory = $true)][string]$VsDevCmd,
-        [Parameter(Mandatory = $true)][string]$CommandLine
+        [Parameter(Mandatory = $true)][string]$CommandLine,
+        [string]$HostArchitecture = 'amd64'
     )
     $escapedVsDevCmd = $VsDevCmd.Replace('"', '""')
     $escapedCommandLine = $CommandLine.Replace('"', '""')
-    & cmd.exe /d /s /c "call `"$escapedVsDevCmd`" -arch=amd64 && $escapedCommandLine"
+    & cmd.exe /d /s /c "call `"$escapedVsDevCmd`" -arch=$HostArchitecture && $escapedCommandLine"
     if ($LASTEXITCODE -ne 0) {
         throw "Visual Studio command failed with exit code $LASTEXITCODE`: $CommandLine"
     }
@@ -279,10 +283,7 @@ $x265Platform = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
 $x265 = Build-X265 $vsVersion $x265Platform $x265Source
 Register-X265PreBuildLibrary $x265
 
-$configure = Join-Path $workspace 'Configure\Configure.Release.x64.exe'
-if ($Architecture -eq 'ARM64') {
-    $configure = Join-Path $workspace 'Configure\Configure.Release.arm64.exe'
-}
+$configure = Join-Path $workspace "Configure\Configure.Release.$configureHostArchitecture.exe"
 if (-not (Test-Path $configure)) { throw "Configure executable was not downloaded: $configure" }
 
 $quantumArgument = "/$Quantum"
@@ -311,7 +312,7 @@ if (-not (Test-Path $solutionPath)) { throw "Configure did not generate $solutio
 
 $platformName = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
 $msbuildCommand = "msbuild `"$solutionPath`" /verbosity:minimal /m:$Jobs /t:Rebuild /p:Configuration=Release,Platform=$platformName"
-Invoke-VsCommand $vsDevCmd $msbuildCommand
+Invoke-VsCommand $vsDevCmd $msbuildCommand $vsHostArchitecture
 
 $artifactRoot = Join-Path $workspace 'Artifacts'
 $binary = Join-Path $artifactRoot 'bin\magick.exe'
@@ -324,7 +325,8 @@ if ($pdbFiles.Count -gt 0) {
 $pdbPresent = @(Get-ChildItem -Path $artifactRoot -Filter '*.pdb' -Recurse -ErrorAction SilentlyContinue).Count -gt 0
 if ($pdbPresent) { throw 'PDB files remain in the artifact tree after cleanup' }
 
-$outputPrefix = "imagemagick-windows-$($Architecture.ToLowerInvariant())-static-$Quantum"
+$assetArchitecture = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'x86_64' }
+$outputPrefix = "imagemagick-windows-$assetArchitecture-static-$Quantum"
 $artifact = Join-Path $artifactDirectory "$outputPrefix.exe"
 Copy-Item $binary $artifact -Force
 
@@ -337,8 +339,14 @@ Remove-Item Env:MAGICK_HOME, Env:MAGICK_CONFIGURE_PATH, Env:MAGICK_CODER_MODULE_
 
 Push-Location $testDirectory
 try {
-    & $isolatedBinary -version | Tee-Object -FilePath (Join-Path $reportDirectory 'version.txt')
+    $versionOutput = @(& $isolatedBinary -version)
     if ($LASTEXITCODE -ne 0) { throw 'magick -version failed' }
+    $versionOutput | Set-Content -Path (Join-Path $reportDirectory 'version.txt')
+    $versionText = $versionOutput -join "`n"
+    $quantumToken = if ($Quantum -eq 'Q16-HDRI') { 'Q16-HDRI' } else { $Quantum }
+    if ($versionText -notmatch "(?m)(^|\s)$([regex]::Escape($quantumToken))(\s|$)") {
+        throw "The executable does not report the expected quantum configuration $quantumToken"
+    }
     $formatListing = & $isolatedBinary -list format
     if ($LASTEXITCODE -ne 0) { throw 'magick -list format failed' }
     $formatListing | Tee-Object -FilePath (Join-Path $reportDirectory 'formats.txt') | Out-Null
@@ -355,6 +363,10 @@ try {
     foreach ($format in @('heic', 'heif', 'avif')) {
         & $isolatedBinary input.png "output.$format"
         if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) write failed" }
+        $dimensions = [string](& $isolatedBinary identify -format '%wx%h' "output.$format")
+        if ($LASTEXITCODE -ne 0 -or $dimensions.Trim() -ne '400x300') {
+            throw "$($format.ToUpperInvariant()) write produced an unreadable image ($dimensions)"
+        }
         & $isolatedBinary "output.$format" "verify-$format.png"
         if ($LASTEXITCODE -ne 0) { throw "$($format.ToUpperInvariant()) read failed" }
     }
@@ -370,10 +382,18 @@ finally {
 }
 
 $dependencyReport = Join-Path $reportDirectory 'dependents.txt'
-Invoke-VsCommand $vsDevCmd "dumpbin /DEPENDENTS `"$binary`" > `"$dependencyReport`""
+Invoke-VsCommand $vsDevCmd "dumpbin /DEPENDENTS `"$binary`" > `"$dependencyReport`"" $vsHostArchitecture
 $dependencyText = Get-Content $dependencyReport -Raw
-if ($dependencyText -match '(?im)\b(CORE_RL_|IM_MOD_|VCRUNTIME|MSVCP|zlib|png|jpeg|tiff|webp|heif|de265|x265|lcms)[^\r\n]*\.dll\b') {
+if ($dependencyText -match '(?im)\b(CORE_RL_|IM_MOD_|VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt|zlib|png|jpeg|tiff|webp|heif|de265|x265|lcms)[^\r\n]*\.dll\b') {
     throw 'The Windows executable has a non-system DLL dependency'
+}
+
+$headerReport = Join-Path $reportDirectory 'headers.txt'
+Invoke-VsCommand $vsDevCmd "dumpbin /HEADERS `"$binary`" > `"$headerReport`"" $vsHostArchitecture
+$headerText = Get-Content $headerReport -Raw
+$expectedMachine = if ($Architecture -eq 'ARM64') { 'ARM64' } else { 'x64' }
+if ($headerText -notmatch "(?im)^\s*[0-9A-F]+\s+machine\s+\($([regex]::Escape($expectedMachine))\)") {
+    throw "The executable does not contain the expected $expectedMachine PE machine header"
 }
 
 $hash = (Get-FileHash -Algorithm SHA256 $artifact).Hash.ToLowerInvariant()
@@ -381,10 +401,13 @@ Set-Content -Path "$artifact.sha256" -Value "$hash  $([IO.Path]::GetFileName($ar
 $report = [ordered]@{
     schema_version = 1
     phase = 2
-    target = "windows-$($Architecture.ToLowerInvariant())-$Quantum"
+    target = "windows-$assetArchitecture-$Quantum"
     status = 'passed'
     imagemagick_ref = $ImageMagickRef
     dependencies_ref = $DependenciesRef
+    architecture = $Architecture
+    quantum = $Quantum
+    host_architecture = $vsHostArchitecture
     artifact = [ordered]@{
         filename = [IO.Path]::GetFileName($artifact)
         sha256 = $hash
@@ -393,6 +416,8 @@ $report = [ordered]@{
     }
     tests = [ordered]@{
         version = $true
+        architecture = $true
+        quantum = $true
         format_listing = $true
         jpeg_read_write = $true
         webp_read_write = $true

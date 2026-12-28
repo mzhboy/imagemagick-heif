@@ -27,7 +27,8 @@ The build script expects dependencies to be installed into the selected prefix. 
 
 - Phase 1 repository foundation is implemented.
 - Linux build and verification entry points are ready for the first target.
-- The complete 12-target release matrix, codec integration, RAW support, and Windows builds remain subsequent phases.
+- Windows x86_64 and ARM64 static Q8, Q16, and Q16-HDRI builds are implemented and exercised by the Windows CI matrix with isolated codec read/write checks.
+- The complete 12-target release matrix, remaining codec integration, and RAW support remain subsequent phases.
 
 No release artifact is advertised as complete until it has passed the verification scripts against the actual binary.
 

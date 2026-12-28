@@ -16,13 +16,38 @@ env:
   GIT_DEFAULT_HASH: sha256
 
 jobs:
-  foundation:
-    runs-on: windows-2025
+  windows:
+    name: Windows ${{ matrix.platform }} ${{ matrix.quantum }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-x86_64, windows-arm64]
-        quantum: [Q8, Q16, Q16-HDRI]
+        include:
+          - platform: windows-x86_64
+            architecture: x64
+            runner: windows-2025
+            quantum: Q8
+          - platform: windows-x86_64
+            architecture: x64
+            runner: windows-2025
+            quantum: Q16
+          - platform: windows-x86_64
+            architecture: x64
+            runner: windows-2025
+            quantum: Q16-HDRI
+          - platform: windows-arm64
+            architecture: ARM64
+            runner: windows-11-arm
+            quantum: Q8
+          - platform: windows-arm64
+            architecture: ARM64
+            runner: windows-11-arm
+            quantum: Q16
+          - platform: windows-arm64
+            architecture: ARM64
+            runner: windows-11-arm
+            quantum: Q16-HDRI
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,37 +55,19 @@ jobs:
       - name: Validate target metadata
         shell: bash
         run: ./scripts/validate.sh
-      - name: Record planned target
-        shell: bash
-        run: |
-          mkdir -p build/reports
-          printf '{"platform":"%s","quantum":"%s","status":"phase-1-foundation"}\n' \
-            '${{ matrix.platform }}' '${{ matrix.quantum }}' > "build/reports/${{ matrix.platform }}-${{ matrix.quantum }}.json"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-foundation-${{ matrix.platform }}-${{ matrix.quantum }}
-          path: build/reports/*.json
-
-  phase2-q16-x64:
-    name: Phase 2 Windows x86_64 Q16
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: Build and verify Phase 2 target
+      - name: Build and verify Windows static target
         shell: pwsh
         env:
           IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
         run: |
           ./scripts/imagemagick/build-windows-phase2.ps1 `
             -ImageMagickRef $env:IMAGEMAGICK_REF `
-            -Architecture x64 `
-            -Quantum Q16
+            -Architecture ${{ matrix.architecture }} `
+            -Quantum ${{ matrix.quantum }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: imagemagick-windows-x86_64-static-Q16
+          name: imagemagick-${{ matrix.platform }}-static-${{ matrix.quantum }}
           path: |
             build/phase2-windows/artifacts/*
             build/phase2-windows/reports/*
