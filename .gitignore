@@ -10,6 +10,7 @@
 # Editor and agent state
 .codex/
 .agents/
+PROJECT_SPEC.md
 
 # Miscellaneous build files
 *.o
