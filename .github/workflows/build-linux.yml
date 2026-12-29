@@ -78,6 +78,7 @@ jobs:
             curl \
             file \
             git \
+            linux-headers \
             libstdc++-dev \
             libtool \
             make \
