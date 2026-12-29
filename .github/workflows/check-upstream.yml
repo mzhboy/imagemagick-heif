@@ -20,7 +20,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
@@ -43,7 +43,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
       - name: Upload upstream update report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: check-upstream-report
           path: tmp/check-upstream/report.json

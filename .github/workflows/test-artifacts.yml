@@ -37,11 +37,11 @@ jobs:
           - target_arch: arm64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Download Linux build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: imagemagick-linux-${{ matrix.target_arch }}-musl-static-*
           path: downloaded
@@ -50,7 +50,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Re-test downloaded Linux binaries
         run: ./scripts/verify/verify-linux-artifacts.sh downloaded "${{ matrix.target_arch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: retest-linux-${{ matrix.target_arch }}
@@ -73,7 +73,7 @@ jobs:
             python_architecture: arm64
             runner: windows-11-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Set up Python
@@ -82,7 +82,7 @@ jobs:
           python-version: '3.15.3'
           architecture: ${{ matrix.python_architecture }}
       - name: Download Windows build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: imagemagick-windows-${{ matrix.target_arch }}-static-*
           path: downloaded
@@ -95,7 +95,7 @@ jobs:
           ./scripts/verify/verify-windows-artifacts.ps1 `
             -ArtifactsRoot "$PWD/downloaded" `
             -TargetArchitecture ${{ matrix.target_arch }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: retest-windows-${{ matrix.target_arch }}

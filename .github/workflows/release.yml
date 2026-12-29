@@ -39,7 +39,7 @@ jobs:
       imagemagick_version: ${{ steps.resolve.outputs.imagemagick_version }}
       imagemagick_source_sha256: ${{ steps.resolve.outputs.imagemagick_source_sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Validate repository foundation
@@ -89,13 +89,13 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Validate repository foundation
         run: ./scripts/validate.sh
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: imagemagick-*
           path: release-downloads
@@ -145,7 +145,7 @@ jobs:
             --require-7z \
             "${extra[@]}"
       - name: Upload prepared release assets for inspection
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-assets-${{ steps.tag.outputs.tag }}
           path: release-assets/*

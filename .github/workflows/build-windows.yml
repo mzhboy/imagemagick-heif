@@ -60,7 +60,7 @@ jobs:
             runner: windows-11-arm
             quantum: Q16-HDRI
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Set up Python
@@ -80,7 +80,7 @@ jobs:
             -ImageMagickRef $env:IMAGEMAGICK_REF `
             -Architecture ${{ matrix.architecture }} `
             -Quantum ${{ matrix.quantum }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: imagemagick-${{ matrix.platform }}-static-${{ matrix.quantum }}

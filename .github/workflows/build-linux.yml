@@ -48,7 +48,7 @@ jobs:
             runner: ubuntu-24.04-arm
             docker_platform: linux/arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Validate target metadata
@@ -105,7 +105,7 @@ jobs:
             -e JOBS \
             alpine:3.22 \
             sh -c "$container_script"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: imagemagick-linux-${{ matrix.target_arch }}-musl-static-${{ matrix.quantum }}
