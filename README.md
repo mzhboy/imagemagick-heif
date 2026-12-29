@@ -27,6 +27,8 @@ Validate the repository manifests and shell scripts with:
 ./scripts/validate.sh
 ```
 
+Shared Python build, manifest, release, and verification tooling requires Python 3.12 or newer. Windows CI installs the latest stable Python through `actions/setup-python` while keeping the shared code compatible with Python 3.12. Platform-specific builds remain in Bash for Linux and PowerShell for Windows.
+
 Build a Linux musl static target inside the matching Alpine build image:
 
 ```bash
@@ -64,6 +66,7 @@ cd imagemagick-windows-x86_64-static-Q16
 - ICC tests cover RGB/CMYK transformations on Linux and Little CMS delegate/profile checks on Windows. Explicit external ICC profile paths are supported without a bundled profile directory; no CMYK profile is bundled by default.
 - SVG, font/FreeType, PDF/PostScript, and other external-resource or document formats are not release-gate capabilities. Linux builds disable those external delegates.
 - Build reports include dependency provenance, `BUILDINFO.json`, `FORMATS.json`, `RAW.json`, debug-info results, and SHA-256 checksums. Windows reports also record the package member list and archive format.
+- Release tags include the ImageMagick and libheif versions. Linux reads libheif from `manifests/dependencies.yml`; Windows validates the actual `ImageMagick/heif` checkout through `.ImageMagick/Config.txt` and `CMakeLists.txt`, and the release fails if the two platform versions differ. x265 remains recorded as dependency provenance in the manifest, SBOM, and build reports.
 - The manual `Release` workflow builds the full 12-target matrix, validates the uploaded artifacts, assembles fixed-name assets plus `manifest.json`, `BUILDINFO.json`, `FORMATS.json`, `SBOM.spdx.json`, and `SHA256SUMS`, and can publish a dry-run artifact or a GitHub Release. The `Test artifacts` workflow re-tests actual uploaded build artifacts on matching runners.
 
 No release artifact is advertised as complete until it has passed the verification scripts against the actual uploaded artifact.

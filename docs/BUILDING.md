@@ -6,7 +6,7 @@ The project builds third-party dependencies from pinned source archives and comp
 
 ### Linux
 
-- Alpine 3.22 (or an equivalent musl environment) with `bash`, `autoconf`, `automake`, `libtool`, `make`, `cmake`, `pkgconf`, `python3`, `curl`, `file`, `binutils`, `git`, `perl`, `tar`, and `xz`.
+- Alpine 3.22 (or an equivalent musl environment) with `bash`, `autoconf`, `automake`, `libtool`, `make`, `cmake`, `pkgconf`, Python 3.12 or newer, `curl`, `file`, `binutils`, `git`, `perl`, `tar`, and `xz`.
 - A native or cross musl compiler available through `CC`, `CXX`, `AR`, `RANLIB`, and `STRIP`.
 - Disk space under the chosen `BUILD_ROOT`; all generated files, including `TMPDIR`, stay there.
 
@@ -14,8 +14,10 @@ The project builds third-party dependencies from pinned source archives and comp
 
 - Windows Server 2025 for x86_64 or Windows 11 ARM for ARM64.
 - Visual Studio 2022 or newer with the C++ build tools and Windows SDK.
-- CMake, Git, `curl.exe`, `tar.exe`, Python 3, and 7-Zip (`7z.exe`) on `PATH` (or in the standard Program Files location) for the default `.7z` package format.
+- CMake, Git, `curl.exe`, `tar.exe`, Python 3.12 or newer, and 7-Zip (`7z.exe`) on `PATH` (or in the standard Program Files location) for the default `.7z` package format.
 - PowerShell 7 (`pwsh`).
+
+Shared build, manifest, release, and verification tooling requires Python 3.12 or newer. The shared modules use Python 3.12 features such as `Path.walk` and PEP 695 type aliases, and avoid APIs unavailable in Python 3.12. Windows CI installs the latest stable Python available through `actions/setup-python` (currently 3.15.x) for the target architecture, while the shared code remains compatible with Python 3.12. Platform-specific Windows build orchestration remains in PowerShell.
 
 ## Linux
 
@@ -52,7 +54,7 @@ The script accepts these environment variables or equivalent CLI options:
 - `JOBS` / `--jobs`: parallel build jobs.
 - `CC`, `CXX`, `AR`, `RANLIB`, and `STRIP`: compiler and binutils commands. A musl cross toolchain can be used by pointing these variables at the corresponding `x86_64-linux-musl-*` or `aarch64-linux-musl-*` tools.
 
-All generated files, including `TMPDIR`, stay under `BUILD_ROOT`. The script writes `sources/`, `work/`, `tmp/`, `tools/`, `prefix/`, `artifacts/`, and `reports/` there. Release artifacts use the fixed name `imagemagick-linux-<arch>-musl-static-<quantum>` and are accompanied by `.sha256`, `BUILDINFO.json`, `FORMATS.json`, `ICC.json`, `RAW.json`, `debug-info-report.json`, `build-report.json`, configure logs, and link diagnostics.
+All generated files, including `TMPDIR`, stay under `BUILD_ROOT`. The script writes `sources/`, `work/`, `tmp/`, `tools/`, `prefix/`, `artifacts/`, and `reports/` there. Release artifacts use the fixed name `imagemagick-linux-<arch>-musl-static-<quantum>` and are accompanied by `.sha256`, `BUILDINFO.json`, `RUNTIME.json`, `FORMATS.json`, `ICC.json`, `RAW.json`, `heif-source.json`, `debug-info-report.json`, `build-report.json`, configure logs, and link diagnostics.
 
 The CI workflow `.github/workflows/build-linux.yml` builds all six Linux targets. Each job checks out on the Ubuntu host, runs the build in an `alpine:3.22` container matching the runner architecture, and uploads the artifact and reports with the fixed target name.
 
@@ -65,6 +67,7 @@ The build runs the following checks against the final stripped executable after 
 - `verify-static-linux.sh`: ELF static-link and architecture checks.
 - `verify-debug-info.sh`: no `.debug*` or `.gnu_debuglink` sections.
 - `verify-single-file.sh`: execution from an empty directory with a clean environment.
+- `verify-runtime.py`: shared runtime checks for reported Quantum configuration, zero-configuration mode, required delegates, advertised read/write formats, and `magick <subcommand>` execution.
 - `verify-formats.py`: ImageMagick-generated source images for PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JXL, JP2, J2K, and BMP, plus alpha, high-bit-depth, and animation round trips on supported formats.
 - `verify-icc.sh`: Little CMS delegate and RGB/CMYK testbed profile transformations.
 - `verify-raw.py`: identification and read-only decoding of the genuine CC0 RAW fixtures in `tests/fixtures/raw/`.
@@ -77,7 +80,9 @@ Linux builds use ImageMagick's upstream `--enable-zero-configuration` option. Th
 
 Windows uses a separate CMake and MSVC entry point because ImageMagick's Windows build system and runtime library settings differ from the Unix build.
 
-The Windows phase-2 entry point downloads and verifies the pinned x265 source, builds the multilib `x265-static.lib` (8/10/12-bit) with the static MSVC runtime, and adds libheif's upstream `encoder_x265.cc` directly to the generated libheif project. The static library is registered through ImageMagick Configure's existing `Artifacts/pre-build-libs.txt` mechanism so only the application link step consumes it, and the solution-wide include paths remain untouched. The build fails if x265 is missing, the checksum is wrong, or the packaged executables cannot run their format checks.
+The Windows phase-2 entry point remains PowerShell because it directly drives ImageMagick's Windows Configure/MSBuild build and MSVC dependency layout. It downloads and verifies the pinned x265 source, reads dependency versions through the shared Python manifest tooling, builds the multilib `x265-static.lib` (8/10/12-bit) with the static MSVC runtime, and adds libheif's upstream `encoder_x265.cc` directly to the generated libheif project. The static library is registered through ImageMagick Configure's existing `Artifacts/pre-build-libs.txt` mechanism so only the application link step consumes it, and the solution-wide include paths remain untouched. The build fails if x265 is missing, the checksum is wrong, or the packaged executables cannot run their format checks.
+
+Because `ImageMagick/heif` does not publish version tags, the Windows build inspects the actual `ImageMagick/heif` checkout with the shared Python version helper. It reads `.ImageMagick/Config.txt` (`[VERSION]`), cross-checks `CMakeLists.txt` (`project(libheif ... VERSION ...)`), requires the result to match `manifests/dependencies.yml`, and records the source commit and commit subject in the build reports.
 
 The Windows workflow builds all six targets: x86_64 and ARM64, each with Q8, Q16, and Q16-HDRI. x86_64 targets run on `windows-2025`; ARM64 targets run natively on `windows-11-arm` so the generated executables are executed and verified on their target architecture. The script selects the Configure executable and Visual Studio host tools for the runner architecture while passing the target architecture separately to Configure and MSBuild.
 
@@ -108,15 +113,14 @@ The build extracts the package into a clean directory and verifies:
 
 - `magick.exe` exists at the package root and every packaged executable runs `-version` without missing DLLs or external configuration.
 - `magick.exe <subcommand>` works (`magick.exe identify` is tested).
-- `magick.exe -version` reports the expected quantum configuration and the `heic`, `jxl`, `lcms`, `raw`, and `jp2` delegates.
-- `magick.exe -list format` advertises read/write support for PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JXL, JP2, J2K, and BMP.
+- `scripts/verify/verify-runtime.py` checks the expected Quantum configuration, zero-configuration mode, the `heic`, `jxl`, `lcms`, `raw`, and `jp2` delegates, advertised read/write support for PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JXL, JP2, J2K, and BMP, and `magick.exe identify`.
 - `scripts/verify/verify-formats.py` runs generated-image format, alpha, high-bit-depth, and animation tests and writes `FORMATS.json`.
 - `scripts/verify/verify-raw.py` decodes the genuine CC0 RAW fixtures and writes `RAW.json`.
 - `sRGB.icc` profile attachment/removal is exercised when the build produces that profile; the `lcms` delegate is always required.
 - `dumpbin /DEPENDENTS` reports no third-party DLL dependencies for every packaged executable, and `dumpbin /HEADERS` confirms the target PE machine type.
-- The package contains no `.dll` or `.pdb` files. `phase2-report.json` records the archive format, SHA-256, member hashes, companion executables, and test results.
+- The package contains no `.dll` or `.pdb` files. `phase2-report.json` records the archive format, SHA-256, member hashes, companion executables, libheif provenance, Python version, and test results; `RUNTIME.json`, `FORMATS.json`, `RAW.json`, and `heif-source.json` are uploaded with the reports.
 
-`scripts/imagemagick/configure-windows.ps1` and `scripts/imagemagick/build-windows.ps1` remain lower-level helpers; `build-windows-phase2.ps1` is the release path.
+`scripts/imagemagick/build-windows-phase2.ps1` is the supported Windows build entry point, and `scripts/verify/verify-windows-artifacts.ps1` is the Windows artifact re-test entry point. Unused early Windows helper scripts were removed. Shared runtime, format, RAW, manifest, checksum, and report logic is implemented in Python under `scripts/common` and `scripts/verify`.
 
 ## Testing commands
 

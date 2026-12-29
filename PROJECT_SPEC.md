@@ -456,7 +456,9 @@ Preferred initial configuration:
 - Decoder: libde265.
 - Encoder: x265.
 
-x265 version must be tracked because it is explicitly part of the release identity.
+libheif version is explicitly part of the release identity and must be tracked consistently across platforms. x265 version must also be tracked as dependency provenance, but it is not part of the release tag.
+
+`ImageMagick/heif` does not publish version tags. When the Windows build uses that repository, determine its libheif version from build metadata such as `.ImageMagick/Config.txt` (`[VERSION]`) and cross-check it against `CMakeLists.txt` (`project(libheif ... VERSION ...)`). Commit subjects such as `Updated libheif to <version>` are useful provenance, but must not be the only version source. The Windows and Linux libheif versions must match for a release.
 
 ~~Document the GPL licensing implications of distributing x265-linked binaries.~~
 
@@ -1288,6 +1290,11 @@ imagemagick-static/
 │
 ├── scripts/
 │   ├── common/
+│   │   ├── __init__.py
+│   │   ├── files.py
+│   │   ├── manifests.py
+│   │   ├── heif-version.py
+│   │   ├── dependency-manifest.py
 │   │   ├── logging.sh
 │   │   ├── download.sh
 │   │   ├── verify-checksum.sh
@@ -1306,17 +1313,19 @@ imagemagick-static/
 │   ├── imagemagick/
 │   │   ├── configure-linux.sh
 │   │   ├── build-linux.sh
-│   │   ├── configure-windows.ps1
-│   │   ├── build-windows.ps1
+│   │   ├── build-windows-phase2.ps1
 │   │   └── install-resources.sh
 │   │
 │   ├── verify/
+│   │   ├── __init__.py
+│   │   ├── imagemagick.py
 │   │   ├── verify-static-linux.sh
-│   │   ├── verify-static-windows.ps1
+│   │   ├── verify-windows-artifacts.ps1
 │   │   ├── verify-debug-info.sh
 │   │   ├── verify-modules.sh
 │   │   ├── verify-formats.py
 │   │   ├── verify-codecs.py
+│   │   ├── verify-runtime.py
 │   │   ├── verify-icc.sh
 │   │   ├── verify-raw.py
 │   │   └── verify-single-file.sh
@@ -1431,7 +1440,7 @@ Record:
 - CMake version.
 - Ninja or Make version.
 - Rust version if required.
-- Python version if required.
+- Python version. Shared build, manifest, release, and verification tooling requires Python 3.12 or newer.
 
 ## 9.2 Windows
 
@@ -1442,6 +1451,7 @@ Use:
 - CMake.
 - Ninja or MSBuild.
 - PowerShell.
+- Python 3.12 or newer.
 - Git.
 
 Target architectures:
@@ -1452,6 +1462,8 @@ text
 x64
 ARM64
 ```
+
+Platform-specific Windows build orchestration may remain in PowerShell, but cross-platform verification, manifest, checksum, archive, and report logic must be implemented in shared Python 3.12+ modules. CI should install the latest stable supported Python with `actions/setup-python` for the target architecture (currently Python 3.15.x) while keeping the shared code compatible with Python 3.12. Record the actual Python version in build provenance.
 
 Use a separate build tree for each architecture and Quantum configuration.
 
@@ -1604,17 +1616,22 @@ Build:
 - Q16.
 - Q16-HDRI.
 
+Install Python 3.12+ for the runner architecture and use the shared Python verification and manifest tooling. Platform-specific Windows build steps may remain PowerShell.
+
 ### test-artifacts.yml
 
 Test all built binaries.
 
 This workflow must operate on the actual uploaded build artifacts, not merely the intermediate build directories.
 
+Use the shared Python verification modules for common runtime, format, and RAW checks. Platform wrappers may remain native shell or PowerShell.
+
 ### release.yml
 
 Responsibilities:
 
 - Generate unique release tag.
+- Validate that Linux and Windows report the same libheif version and use it in the tag and manifest.
 - Verify required build matrix completion.
 - Verify all test results.
 - Generate build manifest.
@@ -1659,7 +1676,7 @@ on:
         default: true
 ```
 
-The default workflow must be capable of rebuilding the same upstream ImageMagick and x265 versions multiple times.
+The default workflow must be capable of rebuilding the same upstream ImageMagick and libheif versions multiple times.
 
 A previous successful build must never prevent a new CI build.
 
@@ -1684,7 +1701,7 @@ Use GitHub Actions run metadata to identify each build.
 Every release tag must include:
 
 1. ImageMagick upstream version tag.
-2. x265 version.
+2. libheif version.
 3. GitHub Actions run number.
 4. GitHub Actions run attempt.
 5. GitHub Actions run ID.
@@ -1695,7 +1712,7 @@ Recommended format:
 text
 
 ```
-im-<IM_VERSION>_x265-<X265_VERSION>_run-<RUN_NUMBER>-<RUN_ATTEMPT>_id-<RUN_ID>_at-<TIMESTAMP>
+im-<IM_VERSION>_libheif-<LIBHEIF_VERSION>_run-<RUN_NUMBER>-<RUN_ATTEMPT>_id-<RUN_ID>_at-<TIMESTAMP>
 ```
 
 Example:
@@ -1703,12 +1720,16 @@ Example:
 text
 
 ```
-im-7.1.2-39_x265-4.1_run-128-1_id-123456789_at-20261228T063300Z
+im-7.1.2-39_libheif-1.23.7_run-128-1_id-123456789_at-20261228T063300Z
 ```
 
 The versions in this example are illustrative.
 
 The real values must come from the actual source checkouts and workflow environment.
+
+The Linux libheif version comes from the pinned `libheif.version` in `manifests/dependencies.yml`. The Windows libheif version comes from the actual `ImageMagick/heif` source checkout selected by the pinned `ImageMagick/Dependencies` revision. Because `ImageMagick/heif` does not publish version tags, read `.ImageMagick/Config.txt` (`[VERSION]`) and cross-check `CMakeLists.txt` (`project(libheif ... VERSION ...)`). Record the source commit and commit subject as provenance. If the Linux and Windows libheif versions differ, the release must fail rather than publishing a tag that obscures the mismatch.
+
+x265 version remains recorded in dependency manifests, build reports, the manifest, and the SBOM as dependency provenance, but it is not part of the release tag.
 
 ## 12.2 Tag Generation
 
@@ -1735,7 +1756,7 @@ The tag generator must validate all fields.
 The tag must be unique even when:
 
 - ImageMagick is unchanged.
-- x265 is unchanged.
+- libheif is unchanged.
 - The same source commit is rebuilt.
 - A previous CI run failed.
 - A workflow is manually rerun.
@@ -1764,6 +1785,7 @@ Do not silently replace binaries associated with a previous release.
 Asset filenames must not contain:
 
 - ImageMagick version.
+- libheif version.
 - x265 version.
 - CI run number.
 - Timestamp.
@@ -1855,12 +1877,16 @@ json
     "version": "7.1.2-39",
     "git_commit": "COMMIT"
   },
+  "libheif": {
+    "version": "1.23.7",
+    "git_commit": "COMMIT"
+  },
   "x265": {
     "version": "4.1",
     "git_commit": "COMMIT"
   },
   "release": {
-    "tag": "im-7.1.2-39_x265-4.1_run-128-1_id-123456789_at-20261228T063300Z",
+    "tag": "im-7.1.2-39_libheif-1.23.7_run-128-1_id-123456789_at-20261228T063300Z",
     "run_number": 128,
     "run_attempt": 1,
     "run_id": "123456789",
@@ -2608,7 +2634,7 @@ The project is considered complete only when all required criteria are met.
 
 - [ ] Unique tag generated for every build.
 - [ ] Tag includes ImageMagick version.
-- [ ] Tag includes x265 version.
+- [ ] Tag includes libheif version.
 - [ ] Tag includes Actions run number.
 - [ ] Tag includes Actions run attempt.
 - [ ] Tag includes Actions run ID.
@@ -2791,7 +2817,7 @@ Implement:
 - FORMATS.json.
 - manifest.json.
 
-Test multiple builds using exactly the same upstream ImageMagick and x265 versions.
+Test multiple builds using exactly the same upstream ImageMagick and libheif versions.
 
 Deliverable:
 
@@ -2825,7 +2851,7 @@ The following instructions are mandatory.
 20. Preserve all release provenance.
 21. Keep build scripts idempotent.
 22. Prefer small, isolated patches over maintaining a fork.
-23. Keep Linux and Windows build implementations separate where their upstream build systems differ.
+23. Keep platform-specific build implementations in their natural toolchains where upstream build systems differ, and share cross-platform verification, manifest, checksum, archive, and report logic in Python 3.12+.
 24. Follow upstream ImageMagick security defaults, document any deviation, and avoid adding unnecessary external delegate execution.
 25. Do not claim that all image formats are supported when only a subset is tested.
 26. Keep all build logs and test reports available as CI artifacts.
@@ -2899,7 +2925,7 @@ text
 
 ```
 ImageMagick version
-x265 version
+libheif version
 GitHub Actions run number
 GitHub Actions run attempt
 GitHub Actions run ID
