@@ -1,0 +1,1 @@
+"""Shared ImageMagick verification modules."""

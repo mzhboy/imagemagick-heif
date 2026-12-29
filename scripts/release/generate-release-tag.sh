@@ -10,7 +10,7 @@ repository_root="$(cd "$script_directory/../.." && pwd)"
 source "$repository_root/scripts/common/version.sh"
 
 tag="$(release_tag)"
-[[ "$tag" =~ ^im-[^_]+_x265-[^_]+_run-[^-]+-[^-]+_id-[^_]+_at-[0-9]{8}T[0-9]{6}Z$ ]] || {
+[[ "$tag" =~ ^im-[^_]+_libheif-[^_]+_run-[^-]+-[^-]+_id-[^_]+_at-[0-9]{8}T[0-9]{6}Z$ ]] || {
   printf 'Generated release tag has an unexpected format: %s\n' "$tag" >&2
   exit 1
 }

@@ -8,30 +8,11 @@ import json
 import sys
 from pathlib import Path
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 
-def load_dependencies(path: Path) -> dict[str, dict[str, str]]:
-    dependencies: dict[str, dict[str, str]] = {}
-    current: str | None = None
-    in_dependencies = False
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.rstrip()
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if line == "dependencies:":
-            in_dependencies = True
-            continue
-        if in_dependencies and not line.startswith(" "):
-            in_dependencies = False
-        if not in_dependencies:
-            continue
-        if line.startswith("  ") and not line.startswith("   ") and line.endswith(":"):
-            current = line.strip()[:-1].strip()
-            dependencies[current] = {}
-            continue
-        if current is not None and line.startswith("    ") and ":" in line:
-            key, value = line.strip().split(":", 1)
-            dependencies[current][key.strip()] = value.strip().strip('"').strip("'")
-    return dependencies
+from common.manifests import load_dependencies
 
 
 def main() -> int:

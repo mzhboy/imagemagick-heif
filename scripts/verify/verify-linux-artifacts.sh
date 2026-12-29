@@ -46,6 +46,29 @@ for artifact_directory in "${artifact_directories[@]}"; do
   "$script_directory/verify-static-linux.sh" "$binary" "$target_arch"
   "$script_directory/verify-debug-info.sh" "$binary" "$artifact_directory/retest-debug-info.json"
   "$script_directory/verify-single-file.sh" "$binary"
+  quantum="${stem##*-static-}"
+  python3 "$script_directory/verify-runtime.py" "$binary" \
+    --quantum "$quantum" \
+    --require-zero-configuration \
+    --require-delegate heic \
+    --require-delegate jxl \
+    --require-delegate lcms \
+    --require-delegate raw \
+    --require-delegate jp2 \
+    --require-format-rw PNG \
+    --require-format-rw JPEG \
+    --require-format-rw TIFF \
+    --require-format-rw WEBP \
+    --require-format-rw AVIF \
+    --require-format-rw HEIC \
+    --require-format-rw HEIF \
+    --require-format-rw GIF \
+    --require-format-rw JXL \
+    --require-format-rw JP2 \
+    --require-format-rw J2K \
+    --require-format-rw BMP \
+    --work-directory "$work_directory" \
+    --output "$artifact_directory/retest-RUNTIME.json" >/dev/null
   python3 "$script_directory/verify-formats.py" "$binary" \
     --work-directory "$work_directory" \
     --output "$artifact_directory/retest-FORMATS.json" >/dev/null

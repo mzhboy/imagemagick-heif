@@ -90,6 +90,8 @@ umask 022
 for command_name in awk cmake curl file grep make python3 readelf sed sha256sum tar; do
   require_command "$command_name"
 done
+python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' \
+  || die "Python 3.12 or newer is required"
 
 real_pkg_config="${PKG_CONFIG:-pkg-config}"
 command -v "$real_pkg_config" >/dev/null 2>&1 \
@@ -533,6 +535,10 @@ verify_package_version libjxl_cms "$(dependency_value libjxl version)"
 verify_package_version libjxl_threads "$(dependency_value libjxl version)"
 
 heif_source="$(prepare_dependency libheif heif.tar.gz)"
+python3 "$repository_root/scripts/common/heif-version.py" "$heif_source" \
+  --expected-version "$(dependency_value libheif version)" \
+  --output "$report_directory/heif-source.json" \
+  --quiet
 cmake_build libheif "$heif_source" \
   -DBUILD_SHARED_LIBS=OFF \
   -DENABLE_PLUGIN_LOADING=OFF \
@@ -759,12 +765,6 @@ chmod 0755 "$artifact"
 file "$artifact" | tee "$report_directory/file.txt"
 readelf -l "$artifact" > "$report_directory/program-headers.txt"
 readelf -d "$artifact" > "$report_directory/dynamic-section.txt" 2>&1 || true
-"$artifact" -version > "$report_directory/version.txt"
-"$artifact" -list format > "$report_directory/list-format.txt"
-
-if ! grep -q 'Zero-configuration' "$report_directory/version.txt"; then
-  die "ImageMagick binary does not report zero-configuration support"
-fi
 
 log_info "Hiding dependency prefix before isolated verification"
 prefix_disabled="$prefix_directory.disabled"
@@ -781,6 +781,32 @@ log_info "Verifying no debug information"
 log_info "Verifying single-file execution"
 "$repository_root/scripts/verify/verify-single-file.sh" "$artifact" \
   | tee "$report_directory/single-file-verification.txt"
+log_info "Verifying shared runtime checks"
+python3 "$repository_root/scripts/verify/verify-runtime.py" "$artifact" \
+  --quantum "$quantum" \
+  --require-zero-configuration \
+  --require-delegate heic \
+  --require-delegate jxl \
+  --require-delegate lcms \
+  --require-delegate raw \
+  --require-delegate jp2 \
+  --require-format-rw PNG \
+  --require-format-rw JPEG \
+  --require-format-rw TIFF \
+  --require-format-rw WEBP \
+  --require-format-rw AVIF \
+  --require-format-rw HEIC \
+  --require-format-rw HEIF \
+  --require-format-rw GIF \
+  --require-format-rw JXL \
+  --require-format-rw JP2 \
+  --require-format-rw J2K \
+  --require-format-rw BMP \
+  --work-directory "$temporary_directory" \
+  --version-output "$report_directory/version.txt" \
+  --format-list-output "$report_directory/list-format.txt" \
+  --output "$report_directory/RUNTIME.json" \
+  > "$report_directory/runtime-verification.txt"
 log_info "Verifying format read/write paths"
 python3 "$repository_root/scripts/verify/verify-formats.py" "$artifact" \
   --work-directory "$temporary_directory" \

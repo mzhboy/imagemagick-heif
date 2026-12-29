@@ -4,18 +4,16 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+from common.files import sha256_file, write_json
 
 
 def main() -> int:
@@ -23,6 +21,7 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--imagemagick-version", required=True)
+    parser.add_argument("--libheif-version", required=True)
     parser.add_argument("--x265-version", required=True)
     parser.add_argument("--artifact", action="append", default=[], type=Path)
     parser.add_argument("--build-info", action="append", default=[], type=Path)
@@ -35,7 +34,7 @@ def main() -> int:
         build_info = json.loads(Path(matching_info).read_text(encoding="utf-8")) if matching_info else {}
         artifacts[artifact.name] = {
             "filename": artifact.name,
-            "sha256": sha256(artifact),
+            "sha256": sha256_file(artifact),
             "tested": bool(build_info.get("tested", False)),
             "build_info": build_info,
         }
@@ -43,6 +42,7 @@ def main() -> int:
         "project": "imagemagick-static",
         "schema_version": 1,
         "imagemagick": {"version": args.imagemagick_version},
+        "libheif": {"version": args.libheif_version},
         "x265": {"version": args.x265_version},
         "release": {
             "tag": args.tag,
@@ -51,8 +51,7 @@ def main() -> int:
         },
         "artifacts": artifacts,
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(args.output, manifest)
     return 0
 
 

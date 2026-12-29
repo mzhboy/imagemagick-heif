@@ -90,6 +90,7 @@ jobs:
           IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
         run: |
           set -euo pipefail
+          libheif_version="$(python3 scripts/common/dependency-manifest.py manifests/dependencies.yml libheif version)"
           x265_version="$(python3 scripts/common/dependency-manifest.py manifests/dependencies.yml x265 version)"
           extra=()
           if [[ "${{ inputs.release_type }}" == "prerelease" ]]; then
@@ -101,6 +102,7 @@ jobs:
             --tag "$TAG" \
             --imagemagick-version "$IMAGEMAGICK_VERSION" \
             --imagemagick-ref "$IMAGEMAGICK_REF" \
+            --libheif-version "$libheif_version" \
             --x265-version "$x265_version" \
             --require-7z \
             "${extra[@]}"

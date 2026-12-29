@@ -4,73 +4,22 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from common.files import write_json
+from common.manifests import load_dependencies, load_imagemagick, load_licenses
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_URL = "https://github.com/mzhboy/imagemagick-heif"
-
-
-def load_dependencies(path: Path) -> dict[str, dict[str, str]]:
-    dependencies: dict[str, dict[str, str]] = {}
-    current: str | None = None
-    in_dependencies = False
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.rstrip()
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if line == "dependencies:":
-            in_dependencies = True
-            continue
-        if in_dependencies and not line.startswith(" "):
-            in_dependencies = False
-        if not in_dependencies:
-            continue
-        if line.startswith("  ") and not line.startswith("   ") and line.endswith(":"):
-            current = line.strip()[:-1].strip()
-            dependencies[current] = {}
-            continue
-        if current is not None and line.startswith("    ") and ":" in line:
-            key, value = line.strip().split(":", 1)
-            dependencies[current][key.strip()] = value.strip().strip('"').strip("'")
-    return dependencies
-
-
-def load_licenses(path: Path) -> dict[str, str]:
-    licenses: dict[str, str] = {}
-    in_dependencies = False
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.rstrip()
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if line == "dependencies:":
-            in_dependencies = True
-            continue
-        if in_dependencies and not line.startswith(" "):
-            in_dependencies = False
-        if not in_dependencies:
-            continue
-        if line.startswith("  ") and not line.startswith("   ") and ":" in line:
-            key, value = line.strip().split(":", 1)
-            licenses[key.strip()] = value.strip().strip('"').strip("'")
-    return licenses
-
-
-def load_imagemagick(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        key = key.strip()
-        if key in {"version", "ref", "source_url", "source_sha256"} and key not in values:
-            values[key] = value.strip().strip('"').strip("'")
-    return values
 
 
 def spdx_id(name: str) -> str:
@@ -143,8 +92,7 @@ def main() -> int:
 
     created = args.created or datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     document = build_sbom(args.tag, created)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(args.output, document)
     return 0
 
 

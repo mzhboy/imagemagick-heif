@@ -4,13 +4,19 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import platform
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from common.files import sha256_file, write_json
 
 
 def command_output(command: list[str]) -> str | None:
@@ -18,14 +24,6 @@ def command_output(command: list[str]) -> str | None:
         return subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL).strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-
-
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def main() -> int:
@@ -107,11 +105,11 @@ def main() -> int:
         data["binary"] = {
             "path": str(args.binary),
             "size": args.binary.stat().st_size,
-            "sha256": file_sha256(args.binary),
+            "sha256": sha256_file(args.binary),
             "static_linked": args.static_linked,
             "debug_info": args.debug_info,
         }
-    args.output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(args.output, data)
     return 0
 
 

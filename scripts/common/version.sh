@@ -10,11 +10,11 @@ imagemagick_version() {
   awk '$1 == "version:" { print $2; exit }' "$repository_root/manifests/imagemagick.yml"
 }
 
-x265_version() {
+libheif_version() {
   awk '
-    /^  x265:$/ { in_x265 = 1; next }
-    in_x265 && /^  [^ ]/ { exit }
-    in_x265 && $1 == "version:" { print $2; exit }
+    /^  libheif:$/ { in_libheif = 1; next }
+    in_libheif && /^  [^ ]/ { exit }
+    in_libheif && $1 == "version:" { print $2; exit }
   ' "$repository_root/manifests/dependencies.yml"
 }
 
@@ -24,11 +24,11 @@ utc_timestamp() {
 
 release_tag() {
   local version="${IMAGEMAGICK_VERSION:-$(imagemagick_version)}"
-  local x265_version="${X265_VERSION:-$(x265_version)}"
+  local libheif_version="${LIBHEIF_VERSION:-$(libheif_version)}"
   local run_number="${GITHUB_RUN_NUMBER:-local}"
   local run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
   local run_id="${GITHUB_RUN_ID:-local}"
   local timestamp="${BUILD_TIMESTAMP:-$(utc_timestamp)}"
-  printf 'im-%s_x265-%s_run-%s-%s_id-%s_at-%s\n' \
-    "$version" "$x265_version" "$run_number" "$run_attempt" "$run_id" "$timestamp"
+  printf 'im-%s_libheif-%s_run-%s-%s_id-%s_at-%s\n' \
+    "$version" "$libheif_version" "$run_number" "$run_attempt" "$run_id" "$timestamp"
 }

@@ -74,7 +74,34 @@ function Get-PythonInvocation {
             }
         }
     }
-    throw 'Python 3 is required for Windows format and RAW verification'
+    throw 'Python 3.12 or newer is required for Windows build and verification'
+}
+
+function Test-PythonVersion {
+    param([Parameter(Mandatory = $true)]$Python)
+
+    $arguments = @()
+    if ($Python.Prefix.Count -gt 0) { $arguments += $Python.Prefix }
+    $arguments += @('-c', 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)')
+    & $Python.Command @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Python 3.12 or newer is required for Windows build and verification'
+    }
+}
+
+function Invoke-PythonScript {
+    param(
+        [Parameter(Mandatory = $true)][string]$Script,
+        [string[]]$Arguments = @(),
+        [string]$WorkingDirectory = $workspace
+    )
+
+    $python = Get-PythonInvocation
+    $allArguments = @()
+    if ($python.Prefix.Count -gt 0) { $allArguments += $python.Prefix }
+    $allArguments += @($Script)
+    $allArguments += $Arguments
+    Invoke-Native $python.Command $allArguments $WorkingDirectory
 }
 
 function New-WindowsPortablePackage {
@@ -220,26 +247,39 @@ function Invoke-VsCommand {
     }
 }
 
-function Get-X265ManifestValue {
-    param([Parameter(Mandatory = $true)][string]$Name)
-
-    $manifestPath = Join-Path $repositoryRoot 'manifests\dependencies.yml'
-    $lines = @(Get-Content $manifestPath)
-    $start = [Array]::IndexOf($lines, '  x265:')
-    if ($start -lt 0) { throw "The x265 entry was not found in $manifestPath" }
-
-    $end = $lines.Count
-    for ($index = $start + 1; $index -lt $lines.Count; $index++) {
-        if ($lines[$index] -match '^  [^ ]') {
-            $end = $index
-            break
-        }
+function Get-DependencyManifest {
+    $python = Get-PythonInvocation
+    $arguments = @()
+    if ($python.Prefix.Count -gt 0) { $arguments += $python.Prefix }
+    $arguments += @(
+        (Join-Path $repositoryRoot 'scripts\common\dependency-manifest.py'),
+        (Join-Path $repositoryRoot 'manifests\dependencies.yml'),
+        '--json'
+    )
+    $jsonLines = & $python.Command @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not read manifests\dependencies.yml with the shared Python parser'
     }
+    return (($jsonLines -join "`n") | ConvertFrom-Json)
+}
 
-    $section = $lines[$start..($end - 1)] -join "`n"
-    $match = [regex]::Match($section, "(?m)^    ${Name}:\s*([^\r\n]+)\s*$")
-    if (-not $match.Success) { throw "The x265 entry has no $Name value" }
-    return $match.Groups[1].Value.Trim()
+function Find-LibheifSourceDirectory {
+    $candidates = @(
+        Get-ChildItem -Path $workspace -Directory -Recurse -Filter 'heif' -ErrorAction SilentlyContinue |
+            Where-Object {
+                $cmake = Join-Path $_.FullName 'CMakeLists.txt'
+                (Test-Path $cmake) -and
+                    ((Get-Content -LiteralPath $cmake -Raw) -match '(?im)project\s*\(\s*libheif\b')
+            } |
+            ForEach-Object { $_.FullName } |
+            Sort-Object -Unique
+    )
+    $withConfig = @($candidates | Where-Object { Test-Path (Join-Path $_ '.ImageMagick\Config.txt') })
+    if ($withConfig.Count -eq 1) { return $withConfig[0] }
+    if ($candidates.Count -ne 1) {
+        throw "Expected one libheif source directory under $workspace, found $($candidates.Count)"
+    }
+    return $candidates[0]
 }
 
 function Build-X265 {
@@ -301,9 +341,12 @@ function Build-X265 {
 }
 
 function Install-X265Source {
-    $version = Get-X265ManifestValue 'version'
-    $sourceUrl = Get-X265ManifestValue 'source_url'
-    $expectedHash = Get-X265ManifestValue 'sha256'
+    param(
+        [Parameter(Mandatory = $true)][string]$Version,
+        [Parameter(Mandatory = $true)][string]$SourceUrl,
+        [Parameter(Mandatory = $true)][string]$ExpectedHash
+    )
+
     $archive = Join-Path $workspace "x265-$version.tar.gz"
     $sourceRoot = Join-Path $dependenciesDirectory 'x265-source'
 
@@ -410,6 +453,15 @@ function Register-X265PreBuildLibrary {
 $imageMagickDirectory = Join-Path $workspace 'ImageMagick'
 $dependenciesDirectory = Join-Path $workspace 'Dependencies'
 
+$python = Get-PythonInvocation
+Test-PythonVersion $python
+$pythonCommand = $python.Command
+$pythonPrefix = @()
+if ($python.Prefix.Count -gt 0) { $pythonPrefix = @($python.Prefix) }
+$pythonVersionArguments = @($pythonPrefix + @('-c', 'import platform; print(platform.python_version())'))
+$pythonVersion = ((& $python.Command @pythonVersionArguments) -join '').Trim()
+$dependencyManifest = Get-DependencyManifest
+
 Invoke-Native 'git' @('clone', '--depth', '1', '--branch', $ImageMagickRef, 'https://github.com/ImageMagick/ImageMagick.git', $imageMagickDirectory)
 Invoke-Native 'git' @('clone', '--filter=blob:none', 'https://github.com/ImageMagick/Dependencies.git', $dependenciesDirectory)
 Invoke-Native 'git' @('-C', $dependenciesDirectory, 'fetch', '--depth', '1', 'origin', $DependenciesRef)
@@ -417,7 +469,24 @@ Invoke-Native 'git' @('-C', $dependenciesDirectory, 'checkout', '--detach', $Dep
 
 Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$imageMagickDirectory\.github\build\windows\download-configure.cmd`"")
 Invoke-Native 'cmd.exe' @('/d', '/s', '/c', "`"$dependenciesDirectory\clone-dependencies.cmd`"") $dependenciesDirectory
-$x265Source = Install-X265Source
+$libheifSourceDirectory = Find-LibheifSourceDirectory
+$heifSourceReport = Join-Path $reportDirectory 'heif-source.json'
+Invoke-PythonScript -Script (Join-Path $repositoryRoot 'scripts\common\heif-version.py') -Arguments @(
+    $libheifSourceDirectory,
+    '--expected-version', [string]$dependencyManifest.libheif.version,
+    '--output', $heifSourceReport,
+    '--quiet'
+)
+$heifSourceInfo = Get-Content -LiteralPath $heifSourceReport -Raw | ConvertFrom-Json
+if ((-not [bool]$heifSourceInfo.matches_expected) -or
+    ([string]$heifSourceInfo.version -ne [string]$dependencyManifest.libheif.version)) {
+    throw 'The Windows ImageMagick/heif version does not match manifests\dependencies.yml'
+}
+
+$x265Source = Install-X265Source `
+    -Version ([string]$dependencyManifest.x265.version) `
+    -SourceUrl ([string]$dependencyManifest.x265.source_url) `
+    -ExpectedHash ([string]$dependencyManifest.x265.sha256)
 Enable-X265InLibheifSource
 
 $vsDevCmd = Get-VisualStudioTool
@@ -517,44 +586,48 @@ foreach ($file in $packageFiles) {
 }
 
 Remove-Item Env:MAGICK_HOME, Env:MAGICK_CONFIGURE_PATH, Env:MAGICK_CODER_MODULE_PATH, Env:MAGICK_FILTER_MODULE_PATH -ErrorAction SilentlyContinue
+$verifyWorkDirectory = Join-Path $buildRoot 'verify-tmp'
+New-Item -ItemType Directory -Force -Path $verifyWorkDirectory | Out-Null
+$runtimeReport = Join-Path $reportDirectory 'RUNTIME.json'
+$runtimeLog = Join-Path $reportDirectory 'runtime-verification.txt'
+$runtimeArguments = @()
+if ($python.Prefix.Count -gt 0) { $runtimeArguments += $python.Prefix }
+$runtimeArguments += @(
+    (Join-Path $repositoryRoot 'scripts\verify\verify-runtime.py'),
+    $isolatedBinary,
+    '--quantum', $Quantum,
+    '--require-zero-configuration',
+    '--require-delegate', 'heic',
+    '--require-delegate', 'jxl',
+    '--require-delegate', 'lcms',
+    '--require-delegate', 'raw',
+    '--require-delegate', 'jp2',
+    '--require-format-rw', 'PNG',
+    '--require-format-rw', 'JPEG',
+    '--require-format-rw', 'TIFF',
+    '--require-format-rw', 'WEBP',
+    '--require-format-rw', 'AVIF',
+    '--require-format-rw', 'HEIC',
+    '--require-format-rw', 'HEIF',
+    '--require-format-rw', 'GIF',
+    '--require-format-rw', 'JXL',
+    '--require-format-rw', 'JP2',
+    '--require-format-rw', 'J2K',
+    '--require-format-rw', 'BMP',
+    '--work-directory', $verifyWorkDirectory,
+    '--version-output', (Join-Path $reportDirectory 'version.txt'),
+    '--format-list-output', (Join-Path $reportDirectory 'formats.txt'),
+    '--output', $runtimeReport
+)
+& $python.Command @runtimeArguments 1> $runtimeLog 2>&1
+if ($LASTEXITCODE -ne 0) { throw "Runtime verification failed; see $runtimeLog" }
+$runtimeResult = Get-Content -LiteralPath $runtimeReport -Raw | ConvertFrom-Json
+if (-not $runtimeResult.passed) { throw 'Runtime verification reported a failure' }
+
 $companionResults = @()
 $iccProfileTested = $false
 Push-Location $testDirectory
 try {
-    $versionOutput = @(& $isolatedBinary -version)
-    if ($LASTEXITCODE -ne 0) { throw 'magick -version failed' }
-    $versionOutput | Set-Content -Path (Join-Path $reportDirectory 'version.txt')
-    $versionText = $versionOutput -join "`n"
-    $quantumToken = if ($Quantum -eq 'Q16-HDRI') { 'Q16-HDRI' } else { $Quantum }
-    if ($versionText -notmatch "(?m)(^|\s)$([regex]::Escape($quantumToken))(\s|$)") {
-        throw "The executable does not report the expected quantum configuration $quantumToken"
-    }
-
-    $delegateLine = @($versionOutput | Where-Object { $_ -match '^Delegates' }) | Select-Object -First 1
-    if ([string]::IsNullOrWhiteSpace($delegateLine)) {
-        throw 'The executable does not report its built-in delegates'
-    }
-    foreach ($delegate in @('heic', 'jxl', 'lcms', 'raw', 'jp2')) {
-        if ($delegateLine -notmatch "(?i)\b$([regex]::Escape($delegate))\b") {
-            throw "The executable does not report the expected $delegate delegate"
-        }
-    }
-
-    $formatListing = @(& $isolatedBinary -list format)
-    if ($LASTEXITCODE -ne 0) { throw 'magick -list format failed' }
-    $formatListing | Set-Content -Path (Join-Path $reportDirectory 'formats.txt')
-    foreach ($format in @('PNG', 'JPEG', 'TIFF', 'WEBP', 'AVIF', 'HEIC', 'HEIF', 'GIF', 'JXL', 'JP2', 'J2K', 'BMP')) {
-        $formatLine = $formatListing | Where-Object { $_ -match "(?i)^\s*$format\*?\s+rw[+\-]" } | Select-Object -First 1
-        if (-not $formatLine) { throw "$format is not advertised with both read and write support" }
-    }
-
-    & $isolatedBinary -size 96x64 'gradient:#1e90ff-#ff8c00' -depth 8 generated.png
-    if ($LASTEXITCODE -ne 0) { throw 'Could not generate the test image with magick.exe' }
-    $subcommandOutput = [string](& $isolatedBinary identify -format '%wx%h' generated.png)
-    if ($LASTEXITCODE -ne 0 -or $subcommandOutput.Trim() -ne '96x64') {
-        throw "magick.exe identify subcommand failed: $subcommandOutput"
-    }
-
     foreach ($executable in $packagedExecutables) {
         $companionOutput = @(& $executable.FullName -version)
         if ($LASTEXITCODE -ne 0 -or ($companionOutput -join "`n") -notmatch 'ImageMagick') {
@@ -585,11 +658,6 @@ try {
 finally {
     Pop-Location
 }
-
-$python = Get-PythonInvocation
-$pythonCommand = $python.Command
-$verifyWorkDirectory = Join-Path $buildRoot 'verify-tmp'
-New-Item -ItemType Directory -Force -Path $verifyWorkDirectory | Out-Null
 
 $formatsReport = Join-Path $reportDirectory 'FORMATS.json'
 $formatsLog = Join-Path $reportDirectory 'formats-verification.txt'
@@ -655,6 +723,12 @@ $hash = (Get-FileHash -Algorithm SHA256 $artifact).Hash.ToLowerInvariant()
 Set-Content -Path "$artifact.sha256" -Value "$hash  $([IO.Path]::GetFileName($artifact))"
 $advancedFailed = @()
 if ($null -ne $formatsResult.advanced_failed) { $advancedFailed = @($formatsResult.advanced_failed) }
+$heifConfigVersion = $null
+if ($null -ne $heifSourceInfo.config_version) { $heifConfigVersion = [string]$heifSourceInfo.config_version }
+$heifVersionVerified = [bool](
+    $heifSourceInfo.matches_expected -and
+    ([string]$heifSourceInfo.version -eq [string]$dependencyManifest.libheif.version)
+)
 $report = [ordered]@{
     schema_version = 1
     phase = 2
@@ -665,6 +739,20 @@ $report = [ordered]@{
     architecture = $Architecture
     quantum = $Quantum
     host_architecture = $vsHostArchitecture
+    python_version = $pythonVersion
+    libheif = [ordered]@{
+        version = [string]$heifSourceInfo.version
+        source = 'ImageMagick/heif'
+        source_root = [string]$heifSourceInfo.source_root
+        reported_by = @($heifSourceInfo.reported_by)
+        cmake_version = [string]$heifSourceInfo.cmake_version
+        config_version = $heifConfigVersion
+        git_commit = $heifSourceInfo.git_commit
+        commit_subject = $heifSourceInfo.commit_subject
+        commit_subject_mentions_version = $heifSourceInfo.commit_subject_mentions_version
+        dependencies_ref = $DependenciesRef
+        matches_expected = $heifVersionVerified
+    }
     artifact = [ordered]@{
         filename = [IO.Path]::GetFileName($artifact)
         archive_format = $ArchiveFormat
@@ -676,18 +764,20 @@ $report = [ordered]@{
     }
     tests = [ordered]@{
         package_extracted = $true
-        version = $true
+        version = [bool]$runtimeResult.version_ok
         architecture = $true
-        quantum = $true
-        format_listing = $true
+        quantum = [bool]$runtimeResult.quantum_passed
+        format_listing = [bool]$runtimeResult.format_listing_ok
         formats_all_required_passed = [bool]$formatsResult.all_required_passed
         advanced_format_tests_passed = [bool]($advancedFailed.Count -eq 0)
         raw_fixtures_passed = [bool]$rawResult.all_required_passed
         raw_fixture_count = [int]$rawResult.fixture_count
-        lcms_delegate = $true
+        lcms_delegate = [bool]$runtimeResult.required_delegates.lcms
         icc_profile_assignment = $iccProfileTested
         companion_executables = $companionResults
-        magick_subcommand = $true
+        magick_subcommand = [bool]$runtimeResult.subcommand_identify
+        runtime_verification_passed = [bool]$runtimeResult.passed
+        libheif_source_version_verified = $heifVersionVerified
         x265_version = $x265.Version
         x265_source_url = $x265.SourceUrl
         x265_source_sha256 = $x265.SourceSha256

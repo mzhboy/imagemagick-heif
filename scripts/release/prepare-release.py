@@ -4,16 +4,21 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from common.files import read_json_object, sha256_file, walk_named_files, write_json
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -147,26 +152,15 @@ def fail(message: str) -> None:
     raise SystemExit(f"release preparation failed: {message}")
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def load_json(path: Path) -> dict[str, object]:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
+        return read_json_object(path)
+    except (json.JSONDecodeError, ValueError) as error:
         fail(f"invalid JSON in {path}: {error}")
-    if not isinstance(value, dict):
-        fail(f"expected a JSON object in {path}")
-    return value
 
 
 def find_files(root: Path, filename: str) -> list[Path]:
-    return sorted(path for path in root.rglob(filename) if path.is_file())
+    return sorted(walk_named_files(root, filename))
 
 
 def find_one(root: Path, filename: str) -> Path:
@@ -174,6 +168,43 @@ def find_one(root: Path, filename: str) -> Path:
     if len(matches) != 1:
         fail(f"expected one {filename} under {root}, found {len(matches)}")
     return matches[0]
+
+
+def validate_heif_source(report: dict[str, object], expected_version: str, label: str) -> None:
+    version = report.get("version")
+    if version != expected_version:
+        fail(f"{label} heif-source.json version mismatch: expected {expected_version}, got {version}")
+    if report.get("matches_expected") is not True:
+        fail(f"{label} heif-source.json does not report matches_expected=true")
+    if report.get("cmake_version") != version:
+        fail(f"{label} heif-source.json CMakeLists.txt version does not match")
+    config_version = report.get("config_version")
+    if config_version is not None and config_version != version:
+        fail(f"{label} heif-source.json Config.txt version does not match")
+
+
+def validate_libheif_dependency(
+    dependencies: object,
+    expected_version: str,
+    label: str,
+) -> None:
+    if not isinstance(dependencies, list):
+        fail(f"{label} BUILDINFO.json has no dependency list")
+    libheif_entry = next(
+        (
+            entry
+            for entry in dependencies
+            if isinstance(entry, dict) and entry.get("name") == "libheif"
+        ),
+        None,
+    )
+    if not isinstance(libheif_entry, dict):
+        fail(f"{label} BUILDINFO.json has no libheif dependency entry")
+    if libheif_entry.get("version") != expected_version:
+        fail(
+            f"{label} BUILDINFO.json libheif version mismatch: "
+            f"expected {expected_version}, got {libheif_entry.get('version')}"
+        )
 
 
 def verify_checksum(checksum_path: Path, asset_path: Path, expected_hash: str) -> None:
@@ -214,6 +245,21 @@ def validate_raw_report(report: dict[str, object], label: str) -> None:
         fail(f"{label} RAW.json has no genuine RAW fixture results")
 
 
+def validate_runtime_report(report: dict[str, object], label: str) -> None:
+    if report.get("passed") is not True:
+        fail(f"{label} RUNTIME.json reports a failure")
+    for key in ("version_ok", "quantum_passed", "format_listing_ok", "subcommand_identify"):
+        if report.get(key) is not True:
+            fail(f"{label} RUNTIME.json check {key} is not true")
+    for mapping in ("required_delegates", "required_formats"):
+        entries = report.get(mapping)
+        if not isinstance(entries, dict) or not entries:
+            fail(f"{label} RUNTIME.json has no {mapping} results")
+        failed = sorted(name for name, passed in entries.items() if passed is not True)
+        if failed:
+            fail(f"{label} RUNTIME.json failed {mapping}: {failed}")
+
+
 def summarize_formats(formats_report: dict[str, object], raw_report: dict[str, object]) -> dict[str, object]:
     summary: dict[str, object] = {}
     tests = formats_report.get("tests", {})
@@ -234,13 +280,17 @@ def summarize_formats(formats_report: dict[str, object], raw_report: dict[str, o
     return summary
 
 
-def validate_linux_target(target: dict[str, str], artifact_dir: Path) -> dict[str, object]:
+def validate_linux_target(
+    target: dict[str, str],
+    artifact_dir: Path,
+    expected_libheif_version: str,
+) -> dict[str, object]:
     stem = target["stem"]
     asset_matches = find_files(artifact_dir, stem)
     if len(asset_matches) != 1:
         fail(f"expected one Linux executable {stem} under {artifact_dir}, found {len(asset_matches)}")
     asset = asset_matches[0]
-    expected_hash = sha256(asset)
+    expected_hash = sha256_file(asset)
     verify_checksum(find_one(artifact_dir, f"{stem}.sha256"), asset, expected_hash)
 
     formats_report = load_json(find_one(artifact_dir, "FORMATS.json"))
@@ -249,9 +299,14 @@ def validate_linux_target(target: dict[str, str], artifact_dir: Path) -> dict[st
     debug_report = load_json(find_one(artifact_dir, "debug-info-report.json"))
     build_info = load_json(find_one(artifact_dir, "BUILDINFO.json"))
     build_report = load_json(find_one(artifact_dir, "build-report.json"))
+    heif_source = load_json(find_one(artifact_dir, "heif-source.json"))
+    runtime_report = load_json(find_one(artifact_dir, "RUNTIME.json"))
 
     validate_formats_report(formats_report, stem)
     validate_raw_report(raw_report, stem)
+    validate_runtime_report(runtime_report, stem)
+    validate_heif_source(heif_source, expected_libheif_version, stem)
+    validate_libheif_dependency(build_info.get("dependencies"), expected_libheif_version, stem)
 
     if build_report.get("status") != "passed":
         fail(f"{stem} build-report.json status is not passed")
@@ -301,6 +356,8 @@ def validate_linux_target(target: dict[str, str], artifact_dir: Path) -> dict[st
         "build_info": build_info,
         "build_report": build_report,
         "debug_report": debug_report,
+        "heif_source": heif_source,
+        "runtime_report": runtime_report,
         "archive_format": None,
     }
 
@@ -334,7 +391,11 @@ def list_archive_members(package: Path) -> list[str] | None:
     return members
 
 
-def validate_windows_target(target: dict[str, str], artifact_dir: Path) -> dict[str, object]:
+def validate_windows_target(
+    target: dict[str, str],
+    artifact_dir: Path,
+    expected_libheif_version: str,
+) -> dict[str, object]:
     stem = target["stem"]
     candidates = sorted(
         path
@@ -345,17 +406,29 @@ def validate_windows_target(target: dict[str, str], artifact_dir: Path) -> dict[
         fail(f"expected one Windows package for {stem} under {artifact_dir}, found {len(candidates)}")
     asset = candidates[0]
     archive_format = asset.suffix.lower().lstrip(".")
-    expected_hash = sha256(asset)
+    expected_hash = sha256_file(asset)
     verify_checksum(find_one(artifact_dir, f"{asset.name}.sha256"), asset, expected_hash)
 
     phase2 = load_json(find_one(artifact_dir, "phase2-report.json"))
     formats_report = load_json(find_one(artifact_dir, "FORMATS.json"))
     raw_report = load_json(find_one(artifact_dir, "RAW.json"))
+    heif_source = load_json(find_one(artifact_dir, "heif-source.json"))
+    runtime_report = load_json(find_one(artifact_dir, "RUNTIME.json"))
     validate_formats_report(formats_report, stem)
     validate_raw_report(raw_report, stem)
+    validate_runtime_report(runtime_report, stem)
+    validate_heif_source(heif_source, expected_libheif_version, stem)
 
     if phase2.get("status") != "passed":
         fail(f"{stem} phase2-report.json status is not passed")
+    libheif_info = phase2.get("libheif")
+    if not isinstance(libheif_info, dict):
+        fail(f"{stem} phase2-report.json has no libheif provenance object")
+    if libheif_info.get("version") != expected_libheif_version:
+        fail(
+            f"{stem} phase2-report.json libheif version mismatch: "
+            f"expected {expected_libheif_version}, got {libheif_info.get('version')}"
+        )
     artifact_info = phase2.get("artifact", {})
     if artifact_info.get("filename") != asset.name:
         fail(f"{stem} phase2-report.json filename does not match {asset.name}")
@@ -378,6 +451,7 @@ def validate_windows_target(target: dict[str, str], artifact_dir: Path) -> dict[
         "raw_fixtures_passed",
         "lcms_delegate",
         "magick_subcommand",
+        "libheif_source_version_verified",
         "isolated_directory",
         "third_party_dlls",
     ):
@@ -415,6 +489,8 @@ def validate_windows_target(target: dict[str, str], artifact_dir: Path) -> dict[
         "raw_report": raw_report,
         "phase2_report": phase2,
         "build_info": phase2,
+        "heif_source": heif_source,
+        "runtime_report": runtime_report,
         "archive_format": archive_format,
         "archive_listing_verified": independent_members is not None,
     }
@@ -431,10 +507,6 @@ def release_timestamp(tag: str) -> str:
     )
 
 
-def write_json(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--downloads-root", required=True, type=Path)
@@ -442,6 +514,7 @@ def main() -> int:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--imagemagick-version", required=True)
     parser.add_argument("--imagemagick-ref", default=None)
+    parser.add_argument("--libheif-version", required=True)
     parser.add_argument("--x265-version", required=True)
     parser.add_argument("--prerelease", action="store_true")
     parser.add_argument("--require-7z", action="store_true")
@@ -472,9 +545,9 @@ def main() -> int:
         if not artifact_dir.is_dir():
             fail(f"missing downloaded artifact directory: {artifact_dir}")
         if target["kind"] == "linux":
-            result = validate_linux_target(target, artifact_dir)
+            result = validate_linux_target(target, artifact_dir, args.libheif_version)
         else:
-            result = validate_windows_target(target, artifact_dir)
+            result = validate_windows_target(target, artifact_dir, args.libheif_version)
             if result["archive_format"]:
                 windows_formats.add(str(result["archive_format"]))
 
@@ -499,6 +572,7 @@ def main() -> int:
             "tested": True,
             "formats": summarize_formats(result["formats_report"], result["raw_report"]),
             "build_info": result["build_info"],
+            "heif_source": result["heif_source"],
         }
         if target["kind"] == "linux":
             entry["binary"] = "magick"
@@ -529,6 +603,7 @@ def main() -> int:
             "ref": args.imagemagick_ref or args.imagemagick_version,
             "git_commit": args.imagemagick_ref or args.imagemagick_version,
         },
+        "libheif": {"version": args.libheif_version},
         "x265": {"version": args.x265_version},
         "release": {
             "tag": args.tag,
@@ -580,7 +655,7 @@ def main() -> int:
     checksum_files = sorted(
         path for path in args.output_directory.iterdir() if path.is_file() and path.name != "SHA256SUMS"
     )
-    checksum_lines = [f"{sha256(path)}  {path.name}" for path in checksum_files]
+    checksum_lines = [f"{sha256_file(path)}  {path.name}" for path in checksum_files]
     (args.output_directory / "SHA256SUMS").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 
     print(f"Prepared release assets for {args.tag} in {args.output_directory}")

@@ -2,13 +2,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/imagemagick-static/manifest.schema.json",
   "type": "object",
-  "required": ["project", "schema_version", "imagemagick", "release", "artifacts"],
+  "required": ["project", "schema_version", "imagemagick", "libheif", "release", "artifacts"],
   "properties": {
     "project": {"const": "imagemagick-static"},
     "schema_version": {"type": "integer", "const": 1},
     "imagemagick": {"type": "object", "required": ["version"]},
+    "libheif": {"type": "object", "required": ["version"]},
     "x265": {"type": "object"},
-    "release": {"type": "object", "required": ["tag", "timestamp", "prerelease"]},
+    "release": {
+      "type": "object",
+      "required": ["tag", "timestamp", "prerelease"],
+      "properties": {
+        "tag": {
+          "type": "string",
+          "pattern": "^im-[^_]+_libheif-[^_]+_run-[^-]+-[^-]+_id-[^_]+_at-[0-9]{8}T[0-9]{6}Z$"
+        }
+      }
+    },
     "artifacts": {"type": "object", "additionalProperties": {"type": "object", "required": ["filename", "sha256", "tested"]}}
   }
 }

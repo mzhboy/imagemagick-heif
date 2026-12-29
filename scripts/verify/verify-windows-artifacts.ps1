@@ -20,7 +20,7 @@ function Resolve-Python {
     }
     $launcher = Get-Command 'py.exe' -ErrorAction SilentlyContinue
     if ($null -ne $launcher) { return $launcher.Source }
-    throw 'Python 3 is required to re-test Windows artifacts'
+    throw 'Python 3.12 or newer is required to re-test Windows artifacts'
 }
 
 function Resolve-SevenZip {
@@ -81,10 +81,38 @@ foreach ($artifactDirectory in $artifactDirectories) {
         throw "DLL or PDB files found after extracting $($package.Name)"
     }
 
-    & $magick -version | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "magick.exe -version failed for $($package.Name)" }
-    & $magick -list format | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "magick.exe -list format failed for $($package.Name)" }
+    $quantum = $null
+    if ($artifactDirectory.Name -match '-(Q8|Q16-HDRI|Q16)$') { $quantum = $Matches[1] }
+    $runtimeReport = Join-Path $artifactDirectory.FullName 'retest-RUNTIME.json'
+    $runtimeArguments = @(
+        (Join-Path $repositoryRoot 'scripts\verify\verify-runtime.py'),
+        $magick
+    )
+    if ($null -ne $quantum) { $runtimeArguments += @('--quantum', $quantum) }
+    $runtimeArguments += @(
+        '--require-zero-configuration',
+        '--require-delegate', 'heic',
+        '--require-delegate', 'jxl',
+        '--require-delegate', 'lcms',
+        '--require-delegate', 'raw',
+        '--require-delegate', 'jp2',
+        '--require-format-rw', 'PNG',
+        '--require-format-rw', 'JPEG',
+        '--require-format-rw', 'TIFF',
+        '--require-format-rw', 'WEBP',
+        '--require-format-rw', 'AVIF',
+        '--require-format-rw', 'HEIC',
+        '--require-format-rw', 'HEIF',
+        '--require-format-rw', 'GIF',
+        '--require-format-rw', 'JXL',
+        '--require-format-rw', 'JP2',
+        '--require-format-rw', 'J2K',
+        '--require-format-rw', 'BMP',
+        '--work-directory', $workRoot,
+        '--output', $runtimeReport
+    )
+    & $python @runtimeArguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Runtime verification failed for $($package.Name)" }
 
     $formatsReport = Join-Path $artifactDirectory.FullName 'retest-FORMATS.json'
     & $python (Join-Path $repositoryRoot 'scripts\verify\verify-formats.py') $magick `
@@ -110,6 +138,7 @@ foreach ($artifactDirectory in $artifactDirectories) {
         package = $package.Name
         sha256 = $packageHash
         archive_format = $package.Extension.TrimStart('.').ToLowerInvariant()
+        runtime_passed = $true
         formats_passed = $true
         raw_passed = $true
         no_dll_or_pdb = $true

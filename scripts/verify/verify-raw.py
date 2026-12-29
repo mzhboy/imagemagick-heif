@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import os
-import re
-import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from common.files import sha256_file, write_json
+from verify.imagemagick import identify, run
 
 
 RAW_SUFFIXES = {
@@ -32,38 +36,6 @@ RAW_SUFFIXES = {
     ".rw2",
     ".srw",
 }
-
-
-def run(binary: Path, *args: str) -> tuple[bool, str]:
-    env = os.environ.copy()
-    for variable in (
-        "MAGICK_HOME",
-        "MAGICK_CONFIGURE_PATH",
-        "MAGICK_CODER_MODULE_PATH",
-        "MAGICK_FILTER_MODULE_PATH",
-    ):
-        env.pop(variable, None)
-    result = subprocess.run([str(binary), *args], text=True, capture_output=True, env=env)
-    return result.returncode == 0, (result.stdout + result.stderr).strip()
-
-
-def identify(binary: Path, path: Path) -> tuple[bool, str, str, str]:
-    ok, detail = run(binary, "identify", "-format", "%m %wx%h", str(path))
-    if not ok:
-        return False, detail, "", ""
-    lines = [line.strip() for line in detail.splitlines() if line.strip()]
-    match = re.match(r"^(\S+)\s+(\d+x\d+)$", lines[-1] if lines else "")
-    if not match:
-        return False, detail, "", ""
-    return True, detail, match.group(1).upper(), match.group(2)
-
-
-def digest(path: Path) -> str:
-    value = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            value.update(chunk)
-    return value.hexdigest()
 
 
 def main() -> int:
@@ -106,7 +78,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory(dir=args.work_directory) as directory:
         work = Path(directory)
         for fixture in fixtures:
-            source_ok, source_detail, source_format, source_dimensions = identify(args.binary, fixture)
+            source = identify(args.binary, fixture, use_last=True)
+            source_ok = source.ok
+            source_detail = source.detail
+            source_format = source.format
+            source_dimensions = source.dimensions
             output = work / f"decoded-{fixture.stem}.png"
             decode_ok = False
             decode_detail = ""
@@ -115,10 +91,15 @@ def main() -> int:
             output_dimensions = ""
             output_ok = False
             if source_ok:
-                decode_ok, decode_detail = run(args.binary, str(fixture), str(output))
+                decode_result = run(args.binary, str(fixture), str(output))
+                decode_ok = decode_result.ok
+                decode_detail = decode_result.detail
                 if decode_ok and output.is_file():
                     output_bytes = output.stat().st_size
-                    output_ok, _, output_format, output_dimensions = identify(args.binary, output)
+                    output_identification = identify(args.binary, output)
+                    output_ok = output_identification.ok
+                    output_format = output_identification.format
+                    output_dimensions = output_identification.dimensions
 
             passed = (
                 source_ok
@@ -132,7 +113,7 @@ def main() -> int:
             )
             report["tests"][fixture.name] = {
                 "source": str(fixture),
-                "sha256": digest(fixture),
+                "sha256": sha256_file(fixture),
                 "identified_format": source_format or None,
                 "dimensions": source_dimensions or None,
                 "decode": decode_ok and output_bytes > 0,
@@ -149,8 +130,7 @@ def main() -> int:
     report["failed"] = failed
     report["all_required_passed"] = not failed
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_json(args.output, report)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if not failed else 1
 
