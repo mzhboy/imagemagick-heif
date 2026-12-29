@@ -6,14 +6,12 @@ on:
       imagemagick_ref:
         description: ImageMagick source tag or commit
         required: true
-        default: 7.1.2-39
         type: string
   workflow_call:
     inputs:
       imagemagick_ref:
         description: ImageMagick source tag or commit
-        required: false
-        default: 7.1.2-39
+        required: true
         type: string
 
 permissions:

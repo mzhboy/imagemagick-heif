@@ -11,15 +11,14 @@ on:
       publish:
         description: Publish the GitHub Release
         required: true
-        default: false
+        default: true
         type: boolean
       imagemagick_ref:
-        description: ImageMagick source tag or commit
+        description: ImageMagick source tag or commit (must match the pinned manifest)
         required: true
-        default: 7.1.2-39
         type: string
       imagemagick_source_sha256:
-        description: SHA256 for a source ref that differs from the pinned manifest
+        description: Optional expected source SHA256; must match the pinned manifest
         required: false
         default: ""
         type: string
@@ -32,20 +31,59 @@ env:
   GIT_DEFAULT_HASH: sha256
 
 jobs:
+  prepare:
+    name: Validate release inputs
+    runs-on: ubuntu-latest
+    outputs:
+      imagemagick_ref: ${{ steps.resolve.outputs.imagemagick_ref }}
+      imagemagick_version: ${{ steps.resolve.outputs.imagemagick_version }}
+      imagemagick_source_sha256: ${{ steps.resolve.outputs.imagemagick_source_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Validate repository foundation
+        run: ./scripts/validate.sh
+      - name: Resolve pinned ImageMagick source
+        id: resolve
+        env:
+          INPUT_REF: ${{ inputs.imagemagick_ref }}
+          INPUT_SHA: ${{ inputs.imagemagick_source_sha256 }}
+        run: |
+          set -euo pipefail
+          manifest_ref="$(python3 scripts/common/imagemagick-manifest.py manifests/imagemagick.yml upstream.ref)"
+          manifest_version="$(python3 scripts/common/imagemagick-manifest.py manifests/imagemagick.yml upstream.version)"
+          manifest_sha="$(python3 scripts/common/imagemagick-manifest.py manifests/imagemagick.yml upstream.source_sha256)"
+          if [[ "$INPUT_REF" != "$manifest_ref" ]]; then
+            printf 'Release must use pinned manifest ref %s, got %s\n' "$manifest_ref" "$INPUT_REF" >&2
+            exit 1
+          fi
+          if [[ -n "$INPUT_SHA" && "$INPUT_SHA" != "$manifest_sha" ]]; then
+            printf 'imagemagick_source_sha256 does not match manifests/imagemagick.yml\n' >&2
+            exit 1
+          fi
+          {
+            printf 'imagemagick_ref=%s\n' "$manifest_ref"
+            printf 'imagemagick_version=%s\n' "$manifest_version"
+            printf 'imagemagick_source_sha256=%s\n' "$manifest_sha"
+          } >> "$GITHUB_OUTPUT"
+
   build-linux:
+    needs: prepare
     uses: ./.github/workflows/build-linux.yml
     with:
-      imagemagick_ref: ${{ inputs.imagemagick_ref }}
-      imagemagick_source_sha256: ${{ inputs.imagemagick_source_sha256 }}
+      imagemagick_ref: ${{ needs.prepare.outputs.imagemagick_ref }}
+      imagemagick_source_sha256: ${{ needs.prepare.outputs.imagemagick_source_sha256 }}
 
   build-windows:
+    needs: prepare
     uses: ./.github/workflows/build-windows.yml
     with:
-      imagemagick_ref: ${{ inputs.imagemagick_ref }}
+      imagemagick_ref: ${{ needs.prepare.outputs.imagemagick_ref }}
 
   release:
     name: Validate matrix and assemble release
-    needs: [build-linux, build-windows]
+    needs: [prepare, build-linux, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,7 +111,7 @@ jobs:
       - name: Generate unique release tag
         id: tag
         env:
-          IMAGEMAGICK_VERSION: ${{ inputs.imagemagick_ref }}
+          IMAGEMAGICK_VERSION: ${{ needs.prepare.outputs.imagemagick_version }}
         run: |
           set -euo pipefail
           tag="$(./scripts/release/generate-release-tag.sh)"
@@ -86,8 +124,8 @@ jobs:
       - name: Validate artifacts and assemble release directory
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-          IMAGEMAGICK_VERSION: ${{ inputs.imagemagick_ref }}
-          IMAGEMAGICK_REF: ${{ inputs.imagemagick_ref }}
+          IMAGEMAGICK_VERSION: ${{ needs.prepare.outputs.imagemagick_version }}
+          IMAGEMAGICK_REF: ${{ needs.prepare.outputs.imagemagick_ref }}
         run: |
           set -euo pipefail
           libheif_version="$(python3 scripts/common/dependency-manifest.py manifests/dependencies.yml libheif version)"

@@ -5,81 +5,89 @@ source_policy:
   allow_prebuilt_binaries: false
 dependencies:
   zlib:
-    version: 1.4
-    repository: https://github.com/madler/zlib
-    source_url: https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
+    version: 1.4.0
+    repository: https://github.com/ImageMagick/zlib
+    source_url: https://github.com/ImageMagick/zlib/archive/7ac4b95dcd62251e3a7d9e5e7118e54bb8e77677.tar.gz
     source_archive: tmp/dependencies/zlib.tar.gz
-    sha256: 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+    source_commit: 7ac4b95dcd62251e3a7d9e5e7118e54bb8e77677
+    sha256: 0f76a2673e58c11fd5738a5674744d901af6872dfee5b9347ebfe821a516938a
     license: Zlib
     build_system: cmake
     static: true
     status: pinned
   libjpeg-turbo:
     version: 3.2.2
-    repository: https://github.com/libjpeg-turbo/libjpeg-turbo
-    source_url: https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz
+    repository: https://github.com/ImageMagick/jpeg-turbo
+    source_url: https://github.com/ImageMagick/jpeg-turbo/archive/3473c658856bc514f8f36896d8f193a7d9894b57.tar.gz
     source_archive: tmp/dependencies/jpeg.tar.gz
-    sha256: 6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a
+    source_commit: 3473c658856bc514f8f36896d8f193a7d9894b57
+    sha256: 03b27c5a903031655bbab2cf78c446165c46afcc1419689562bb3bbb9d080281
     license: IJG AND BSD-3-Clause AND Zlib
     build_system: cmake
     static: true
     status: pinned
   libpng:
     version: 1.6.59
-    repository: https://github.com/pnggroup/libpng
-    source_url: https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.59.tar.gz
+    repository: https://github.com/ImageMagick/png
+    source_url: https://github.com/ImageMagick/png/archive/1ccb8b78643c7ad5360f00719a1e952ce0be7a53.tar.gz
     source_archive: tmp/dependencies/png.tar.gz
-    sha256: 2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5
+    source_commit: 1ccb8b78643c7ad5360f00719a1e952ce0be7a53
+    sha256: 950c64e8bec363eace77b0940fbcf494d4379017599dda5a2bb325c05274ac5e
     license: libpng AND Zlib
     build_system: cmake
     static: true
     status: pinned
   libtiff:
     version: 4.7.2
-    repository: https://gitlab.com/libtiff/libtiff
-    source_url: https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz
+    repository: https://github.com/ImageMagick/tiff
+    source_url: https://github.com/ImageMagick/tiff/archive/3021cd03440ba6954f8bdf2b7ad4557a36092cd8.tar.gz
     source_archive: tmp/dependencies/tiff.tar.gz
-    sha256: 672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a
+    source_commit: 3021cd03440ba6954f8bdf2b7ad4557a36092cd8
+    sha256: f6646956524fe69996a2e270e5b1bd115c7f290011841c8648fc15a509ee35ca
     license: libtiff
     build_system: cmake
     static: true
     status: pinned
   libwebp:
     version: 1.6.0
-    repository: https://chromium.googlesource.com/webm/libwebp
-    source_url: https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz
+    repository: https://github.com/ImageMagick/webp
+    source_url: https://github.com/ImageMagick/webp/archive/b981ef267195cb12f2cb97e4dd23e12a1323a4ce.tar.gz
     source_archive: tmp/dependencies/webp.tar.gz
-    sha256: 93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136
+    source_commit: b981ef267195cb12f2cb97e4dd23e12a1323a4ce
+    sha256: 9e0901646ec502fb8a932163ac11e4718758c4dc206948eee5ed155b92d0f212
     license: BSD-3-Clause
     build_system: cmake
     static: true
     status: pinned
   zstd:
-    version: 1.5.7
-    repository: https://github.com/facebook/zstd
-    source_url: https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+    version: 1.6.0
+    repository: https://github.com/ImageMagick/zstd
+    source_url: https://github.com/ImageMagick/zstd/archive/294aecc30cb5e97efd5736adc77d13927c7ef67e.tar.gz
     source_archive: tmp/dependencies/zstd.tar.gz
-    sha256: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+    source_commit: 294aecc30cb5e97efd5736adc77d13927c7ef67e
+    sha256: b9023443892ce6067f12202894e9dd2c6db5ec597ea4e9b955a6633d16e6bf9b
     license: BSD-3-Clause OR GPL-2.0-only
     build_system: cmake
     static: true
     status: pinned
   libde265:
     version: 1.1.3
-    repository: https://github.com/strukturag/libde265
-    source_url: https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz
+    repository: https://github.com/ImageMagick/de265
+    source_url: https://github.com/ImageMagick/de265/archive/5a0bf9f624d810de6af20e41ac3cfd92bf7de508.tar.gz
     source_archive: tmp/dependencies/de265.tar.gz
-    sha256: 554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905
+    source_commit: 5a0bf9f624d810de6af20e41ac3cfd92bf7de508
+    sha256: a6c6f0ba717bb2d317e44e055615f89cbe6a19102c49b7f1477076eaa97661ac
     license: LGPL-3.0-or-later AND MIT
     build_system: cmake
     static: true
     status: pinned
   libheif:
     version: 1.23.7
-    repository: https://github.com/strukturag/libheif
-    source_url: https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
+    repository: https://github.com/ImageMagick/heif
+    source_url: https://github.com/ImageMagick/heif/archive/498042a72e805c50e5e84b57e15327f3cfdf6a63.tar.gz
     source_archive: tmp/dependencies/heif.tar.gz
-    sha256: f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475
+    source_commit: 498042a72e805c50e5e84b57e15327f3cfdf6a63
+    sha256: 3c4febbbe877b732c794a001c5966d1dd517af90d5330a54d14b16f8348170ef
     license: LGPL-3.0-only AND MIT
     build_system: cmake
     static: true
@@ -107,67 +115,67 @@ dependencies:
     static: true
     status: pinned
   lcms2:
-    version: 2.20
-    repository: https://github.com/mm2/Little-CMS
-    source_url: https://github.com/mm2/Little-CMS/releases/download/lcms2.20/lcms2-2.20.tar.gz
+    version: 2.20.0
+    repository: https://github.com/ImageMagick/lcms
+    source_url: https://github.com/ImageMagick/lcms/archive/bd5d9d288646a9c8ba2d9fba965bb53f331b67bf.tar.gz
     source_archive: tmp/dependencies/lcms2.tar.gz
-    source_commit: 7717fce0d85447ef3b2df0cca2e99207c15eeecd
-    sha256: 18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
+    source_commit: bd5d9d288646a9c8ba2d9fba965bb53f331b67bf
+    sha256: d25cb719c672639aaca2f2358bf8cc044f5b680a50e66087997d3a36c667006f
     license: MIT
     build_system: cmake
     static: true
     status: pinned
   brotli:
     version: 1.2.1
-    repository: https://github.com/google/brotli
-    source_url: https://github.com/google/brotli/archive/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d.tar.gz
+    repository: https://github.com/ImageMagick/brotli
+    source_url: https://github.com/ImageMagick/brotli/archive/62877063ab55b3494bdee9d1239156754aed6413.tar.gz
     source_archive: tmp/dependencies/brotli.tar.gz
-    source_commit: db24a98aed38a16de78cc05ca15cdd8dc2a0d92d
-    sha256: 113b9685dfc14dd2f3360d077283266eec2fbdfb0fe3e5600f11be151da0d68e
+    source_commit: 62877063ab55b3494bdee9d1239156754aed6413
+    sha256: 2bccadb0d28374224ef8cc003f2b90a6646a56446fc25b5a4a0a246cae15ef1d
     license: MIT
     build_system: cmake
     static: true
     status: pinned
   highway:
-    version: 1.2.0
-    repository: https://github.com/google/highway
-    source_url: https://github.com/google/highway/archive/457c891775a7397bdb0376bb1031e6e027af1c48.tar.gz
+    version: 1.4.0
+    repository: https://github.com/ImageMagick/highway
+    source_url: https://github.com/ImageMagick/highway/archive/e1a586af5be6358bb983ff608f9678a622209ca3.tar.gz
     source_archive: tmp/dependencies/highway.tar.gz
-    source_commit: 457c891775a7397bdb0376bb1031e6e027af1c48
-    sha256: 5124b0501c98d9930dbb065bfa1a5bbbd59ce0f12facb7e1e33aaef01a5f1f1a
+    source_commit: e1a586af5be6358bb983ff608f9678a622209ca3
+    sha256: bf5e3b614051a94c53b1bc0b9a91e9c4ccf138599b1a8a709c71f9a2fe23bcf2
     license: Apache-2.0
     build_system: cmake
     static: true
     status: pinned
   libjxl:
     version: 0.13.0
-    repository: https://github.com/libjxl/libjxl
-    source_url: https://github.com/libjxl/libjxl/archive/refs/tags/v0.13.0.tar.gz
+    repository: https://github.com/ImageMagick/jpeg-xl
+    source_url: https://github.com/ImageMagick/jpeg-xl/archive/d00b49945f904423b987220b2b2db3f9bb5af825.tar.gz
     source_archive: tmp/dependencies/jxl.tar.gz
-    source_commit: 5a7da83447212fe4900fc29ce97430b881caa67e
-    sha256: 24d18c9af2d1f5a17730b3f8d3f70a5c16e5ac303f5d9d5fe9dc00cf7ca82af2
+    source_commit: d00b49945f904423b987220b2b2db3f9bb5af825
+    sha256: 0ec2de7e54b5880ac72c459ab2953ea07bc625202bfd2ddf66d3628a36e1776c
     license: BSD-3-Clause
     build_system: cmake
     static: true
     status: pinned
   libraw:
     version: 0.22.3
-    repository: https://github.com/LibRaw/LibRaw
-    source_url: https://www.libraw.org/data/LibRaw-0.22.3.tar.gz
+    repository: https://github.com/ImageMagick/raw
+    source_url: https://github.com/ImageMagick/raw/archive/71399d76efc3fa915bf3fb01ddede994b549a80a.tar.gz
     source_archive: tmp/dependencies/libraw.tar.gz
-    source_commit: cf02d66eb5c19d4e46df7aee0582e47a4918509a
-    sha256: 789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4
+    source_commit: 71399d76efc3fa915bf3fb01ddede994b549a80a
+    sha256: 78244d0dfb43d46399763b89efe4b24483d85b43f3b79b83712e3322432c76b0
     license: LGPL-2.1-only OR CDDL-1.0
     build_system: autotools
     static: true
     status: pinned
   openjpeg:
     version: 2.5.4
-    repository: https://github.com/uclouvain/openjpeg
-    source_url: https://github.com/uclouvain/openjpeg/archive/refs/tags/v2.5.4.tar.gz
+    repository: https://github.com/ImageMagick/openjpeg
+    source_url: https://github.com/ImageMagick/openjpeg/archive/b91e974586b5e57717b58416ebaa3e4e3ae8128f.tar.gz
     source_archive: tmp/dependencies/openjpeg.tar.gz
-    source_commit: 6c4a29b00211eb0430fa0e5e890f1ce5c80f409f
-    sha256: a695fbe19c0165f295a8531b1e4e855cd94d0875d2f88ec4b61080677e27188a
+    source_commit: b91e974586b5e57717b58416ebaa3e4e3ae8128f
+    sha256: da66df8e2c28aba220da2fd8808811013845ac43669c4bc5447d8be8b225d23b
     license: BSD-2-Clause
     build_system: cmake
     static: true

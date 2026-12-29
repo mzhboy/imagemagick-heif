@@ -14,7 +14,6 @@ target_libc="${TARGET_LIBC:-musl}"
 
 export TARGET_ARCH="x86_64"
 export QUANTUM="Q16"
-export IMAGEMAGICK_REF="${IMAGEMAGICK_REF:-7.1.2-39}"
 export BUILD_ROOT="${BUILD_ROOT:-$repository_root/build/phase2-linux-x86_64-q16}"
 
 exec "$script_directory/build-linux-static.sh"

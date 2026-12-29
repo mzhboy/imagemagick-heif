@@ -6,7 +6,6 @@ on:
       imagemagick_ref:
         description: ImageMagick source tag or commit
         required: true
-        default: 7.1.2-39
         type: string
       imagemagick_source_sha256:
         description: SHA256 for a source ref that differs from the pinned manifest
@@ -17,8 +16,7 @@ on:
     inputs:
       imagemagick_ref:
         description: ImageMagick source tag or commit
-        required: false
-        default: 7.1.2-39
+        required: true
         type: string
       imagemagick_source_sha256:
         description: SHA256 for a source ref that differs from the pinned manifest

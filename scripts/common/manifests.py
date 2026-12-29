@@ -76,16 +76,52 @@ def load_licenses(path: Path = DEFAULT_LICENSES) -> dict[str, str]:
 
 
 def load_imagemagick(path: Path = DEFAULT_IMAGEMAGICK) -> dict[str, str]:
-    values: dict[str, str] = {}
+    sections = load_imagemagick_sections(path)
+    upstream = sections.get("upstream", {})
+    return {
+        key: upstream[key]
+        for key in ("version", "ref", "source_url", "source_sha256")
+        if key in upstream
+    }
+
+
+def load_imagemagick_sections(path: Path = DEFAULT_IMAGEMAGICK) -> dict[str, dict[str, str]]:
+    sections: dict[str, dict[str, str]] = {"": {}}
+    current = ""
     for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or ":" not in line:
+        line = raw_line.rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
-        key, value = line.split(":", 1)
-        key = key.strip()
-        if key in {"version", "ref", "source_url", "source_sha256"} and key not in values:
-            values[key] = value.strip().strip('"').strip("'")
-    return values
+        if not line.startswith(" "):
+            stripped = line.strip()
+            if stripped.endswith(":"):
+                current = stripped[:-1].strip()
+                sections.setdefault(current, {})
+                continue
+            if ":" in stripped:
+                key, value = stripped.split(":", 1)
+                sections[""][key.strip()] = value.strip().strip('"').strip("'")
+            continue
+        stripped = line.strip()
+        if stripped.startswith("- ") or ":" not in stripped:
+            continue
+        key, value = stripped.split(":", 1)
+        sections.setdefault(current, {})[key.strip()] = value.strip().strip('"').strip("'")
+    return sections
+
+
+def imagemagick_value(field: str, path: Path = DEFAULT_IMAGEMAGICK) -> str:
+    sections = load_imagemagick_sections(path)
+    if "." in field:
+        section, key = field.split(".", 1)
+        value = sections.get(section, {}).get(key)
+    else:
+        value = sections.get("", {}).get(field)
+        if value is None:
+            value = sections.get("upstream", {}).get(field)
+    if value is None or value in {"", "null", "~"}:
+        raise KeyError(f"ImageMagick manifest field is not set: {field}")
+    return value
 
 
 def libheif_manifest_version(path: Path = DEFAULT_DEPENDENCIES) -> str:
@@ -93,35 +129,46 @@ def libheif_manifest_version(path: Path = DEFAULT_DEPENDENCIES) -> str:
 
 
 def parse_libheif_config_version(config_path: Path) -> str:
-    lines = config_path.read_text(encoding="utf-8").splitlines()
-    in_version = False
-    for line in lines:
+    return parse_config_version(config_path.read_text(encoding="utf-8"), str(config_path))
+
+
+def parse_config_value(text: str, section_name: str, label: str) -> str:
+    in_section = False
+    for line in text.splitlines():
         stripped = line.strip()
-        if stripped == "[VERSION]":
-            in_version = True
-            continue
-        if not in_version:
-            continue
         if not stripped:
+            continue
+        if stripped == f"[{section_name}]":
+            in_section = True
+            continue
+        if not in_section:
             continue
         if stripped.startswith("[") and stripped.endswith("]"):
             break
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", stripped):
-            raise ValueError(f"invalid libheif version in {config_path}: {stripped}")
         return stripped
-    raise ValueError(f"libheif [VERSION] section not found in {config_path}")
+    raise ValueError(f"{label} [{section_name}] section not found")
 
 
-def parse_libheif_cmake_version(cmake_path: Path) -> str:
-    text = cmake_path.read_text(encoding="utf-8")
+def parse_config_version(text: str, label: str) -> str:
+    value = parse_config_value(text, "VERSION", label)
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", value):
+        raise ValueError(f"invalid version in {label}: {value}")
+    return value
+
+
+def parse_libheif_cmake_version_text(text: str, label: str) -> str:
     match = re.search(
         r"project\s*\(\s*libheif\b[^)]*?\bVERSION\s+([0-9]+(?:\.[0-9]+)+)",
         text,
         flags=re.IGNORECASE | re.DOTALL,
     )
     if match is None:
-        raise ValueError(f"libheif project VERSION not found in {cmake_path}")
+        raise ValueError(f"libheif project VERSION not found in {label}")
     return match.group(1)
+
+
+def parse_libheif_cmake_version(cmake_path: Path) -> str:
+    return parse_libheif_cmake_version_text(cmake_path.read_text(encoding="utf-8"), str(cmake_path))
 
 
 def git_metadata(source_root: Path) -> tuple[str | None, str | None]:

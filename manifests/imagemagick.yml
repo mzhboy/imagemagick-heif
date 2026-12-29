@@ -7,7 +7,11 @@ upstream:
   source_url: https://github.com/ImageMagick/ImageMagick/archive/refs/tags/7.1.2-39.tar.gz
   source_sha256: 963130f248a8282fc5caa3cb65b1dada8cd6092229b08976839a24c9ee5a5f74
   source_sha256_verified: true
-  provenance_note: Checksum verified locally against the downloaded GitHub tag archive.
+  provenance_note: Checksum verified against the GitHub tag archive by scripts/update/check-upstream.py.
+windows:
+  configure_release: 2026.12.06.1514
+  dependencies_release: 2026.12.24.1625
+  dependencies_ref: 607c50ebf203f08eac9c452e6f79e146a9a8e78a
 build:
   configure:
     - --enable-static

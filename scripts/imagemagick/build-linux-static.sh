@@ -87,7 +87,7 @@ export TEMP="$temporary_directory"
 export CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
 umask 022
 
-for command_name in awk cmake curl file grep make python3 readelf sed sha256sum tar; do
+for command_name in autoreconf awk cmake curl file grep make python3 readelf sed sha256sum tar; do
   require_command "$command_name"
 done
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' \
@@ -309,9 +309,18 @@ verify_package_version() {
   local actual
   actual="$("$pkg_config_wrapper" --modversion "$package")" \
     || die "pkg-config cannot find installed package: $package"
-  [[ "$actual" == "$expected" ]] \
+  [[ "$actual" == "$expected" ]] || versions_equivalent "$actual" "$expected" \
     || die "Package version mismatch for $package: expected $expected, got $actual"
   log_info "Verified $package version $actual"
+}
+
+versions_equivalent() {
+  local left="$1"
+  local right="$2"
+  [[ "$left" =~ ^[0-9]+(\.[0-9]+)*$ && "$right" =~ ^[0-9]+(\.[0-9]+)*$ ]] || return 1
+  while [[ "$left" == *.0 ]]; do left="${left%.0}"; done
+  while [[ "$right" == *.0 ]]; do right="${right%.0}"; done
+  [[ "$left" == "$right" ]]
 }
 
 verify_static_library() {
@@ -344,9 +353,13 @@ verify_static_library libzstd.a
 verify_package_version libzstd "$(dependency_value zstd version)"
 
 jpeg_source="$(prepare_dependency libjpeg-turbo jpeg.tar.gz)"
+rm -f "$jpeg_source/src/jconfig.h" "$jpeg_source/src/jconfigint.h" "$jpeg_source/src/jversion.h"
 cmake_build libjpeg-turbo "$jpeg_source" \
   -DENABLE_SHARED=OFF \
   -DENABLE_STATIC=ON \
+  -DWITH_SYSTEM_ZLIB=ON \
+  -DZLIB_INCLUDE_DIR="$prefix_directory/include" \
+  -DZLIB_LIBRARY="$prefix_directory/lib/libz.a" \
   -DWITH_TOOLS=OFF \
   -DWITH_TESTS=OFF \
   -DWITH_TURBOJPEG=OFF \
@@ -389,6 +402,7 @@ verify_package_version libwebp "$(dependency_value libwebp version)"
   || die "libwebpmux or libwebpdemux pkg-config metadata is missing"
 
 tiff_source="$(prepare_dependency libtiff tiff.tar.gz)"
+rm -f "$tiff_source/libtiff/tif_config.h" "$tiff_source/libtiff/tiffconf.h"
 cmake_build libtiff "$tiff_source" \
   -DBUILD_SHARED_LIBS=OFF \
   -Dtiff-static=ON \
@@ -483,6 +497,7 @@ if grep -q -- '-lgcc_s' "$x265_pc"; then
 fi
 
 aom_source="$(prepare_dependency aom aom.tar.gz)"
+rm -f "$aom_source"/config/*.h
 cmake_build aom "$aom_source" \
   -DBUILD_SHARED_LIBS=OFF \
   -DAOM_TARGET_CPU=generic \
@@ -503,6 +518,9 @@ verify_static_library libaom.a
 verify_package_version aom "$(dependency_value aom version)"
 
 jxl_source="$(prepare_dependency libjxl jxl.tar.gz)"
+rm -f "$jxl_source/lib/include/jxl/jxl_export.h" \
+  "$jxl_source/lib/include/jxl/jxl_threads_export.h" \
+  "$jxl_source/lib/include/jxl/version.h"
 cmake_build libjxl "$jxl_source" \
   -DBUILD_SHARED_LIBS=OFF \
   -DJPEGXL_STATIC=ON \
@@ -521,6 +539,9 @@ cmake_build libjxl "$jxl_source" \
   -DJPEGXL_ENABLE_TCMALLOC=OFF \
   -DJPEGXL_ENABLE_PLUGINS=OFF \
   -DJPEGXL_ENABLE_FUZZERS=OFF \
+  -DJPEGXL_ENABLE_JPEGLI=OFF \
+  -DJPEGXL_ENABLE_JPEGLI_LIBJPEG=OFF \
+  -DJPEGXL_BUNDLE_LIBPNG=OFF \
   -DJPEGXL_ENABLE_SKCMS=OFF \
   -DJPEGXL_FORCE_SYSTEM_LCMS2=ON \
   -DJPEGXL_FORCE_SYSTEM_BROTLI=ON \
@@ -577,6 +598,15 @@ verify_static_library libheif.a
 verify_package_version libheif "$(dependency_value libheif version)"
 
 libraw_source="$(prepare_dependency libraw libraw.tar.gz)"
+if [[ ! -x "$libraw_source/configure" ]]; then
+  log_info "Generating LibRaw configure script"
+  pushd "$libraw_source" >/dev/null
+  chmod +x ./version.sh ./shlib-version.sh
+  run_logged "$report_directory/autoreconf-libraw.log" autoreconf -fiv
+  chmod +x ./configure
+  popd >/dev/null
+fi
+[[ -x "$libraw_source/configure" ]] || die "LibRaw configure script was not generated"
 log_info "Configuring libraw"
 pushd "$libraw_source" >/dev/null
 run_logged "$report_directory/configure-libraw.log" \
@@ -610,6 +640,8 @@ grep -q '^Requires:.*zlib' "$libraw_pc" \
   || die "Failed to add zlib to $libraw_pc"
 
 openjpeg_source="$(prepare_dependency openjpeg openjpeg.tar.gz)"
+rm -f "$openjpeg_source/src/lib/openjp2/opj_config.h" \
+  "$openjpeg_source/src/lib/openjp2/opj_config_private.h"
 cmake_build openjpeg "$openjpeg_source" \
   -DBUILD_SHARED_LIBS=OFF \
   -DBUILD_STATIC_LIBS=ON \

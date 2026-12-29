@@ -6,19 +6,79 @@ on:
     - cron: '17 3 * * *'
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
+
+concurrency:
+  group: check-upstream
+  cancel-in-progress: false
 
 env:
   GIT_DEFAULT_HASH: sha256
 
 jobs:
-  validate:
+  update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.15.3'
       - name: Validate repository foundation
         run: ./scripts/validate.sh
-      - name: Report tracked ImageMagick revision
-        run: awk '$1 == "version:" { print "ImageMagick " $2; exit }' manifests/imagemagick.yml
+      - name: Check upstream and update manifests
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/update/check-upstream.py \
+            --write \
+            --work-directory "$PWD/tmp/check-upstream" \
+            --report "$PWD/tmp/check-upstream/report.json" \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Upload upstream update report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-upstream-report
+          path: tmp/check-upstream/report.json
+          if-no-files-found: warn
+      - name: Validate updated manifests
+        if: steps.upstream.outputs.changed == 'true'
+        run: ./scripts/validate.sh
+      - name: Commit manifest updates
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add manifests/imagemagick.yml manifests/dependencies.yml
+          if git diff --cached --quiet; then
+            printf 'No manifest changes to commit\n'
+            exit 0
+          fi
+          git commit -m "chore(upstream): update ImageMagick to ${VERSION}"
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Dispatch stable release with publishing enabled
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          SOURCE_SHA256: ${{ steps.upstream.outputs.source_sha256 }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f release_type=stable \
+            -f publish=true \
+            -f imagemagick_ref="$VERSION" \
+            -f imagemagick_source_sha256="$SOURCE_SHA256"

@@ -19,6 +19,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from common.files import read_json_object, sha256_file, walk_named_files, write_json
+from common.manifests import dependency_value, imagemagick_value
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -260,6 +261,16 @@ def validate_runtime_report(report: dict[str, object], label: str) -> None:
             fail(f"{label} RUNTIME.json failed {mapping}: {failed}")
 
 
+def runtime_imagemagick_version(report: dict[str, object], label: str) -> str:
+    version_line = report.get("version")
+    if not isinstance(version_line, str):
+        fail(f"{label} RUNTIME.json has no ImageMagick version line")
+    match = re.search(r"\bImageMagick\s+([^\s]+)", version_line)
+    if match is None:
+        fail(f"{label} RUNTIME.json has an unexpected ImageMagick version line: {version_line}")
+    return match.group(1)
+
+
 def summarize_formats(formats_report: dict[str, object], raw_report: dict[str, object]) -> dict[str, object]:
     summary: dict[str, object] = {}
     tests = formats_report.get("tests", {})
@@ -284,6 +295,9 @@ def validate_linux_target(
     target: dict[str, str],
     artifact_dir: Path,
     expected_libheif_version: str,
+    expected_imagemagick_version: str,
+    expected_imagemagick_ref: str,
+    expected_source_sha256: str,
 ) -> dict[str, object]:
     stem = target["stem"]
     asset_matches = find_files(artifact_dir, stem)
@@ -307,6 +321,30 @@ def validate_linux_target(
     validate_runtime_report(runtime_report, stem)
     validate_heif_source(heif_source, expected_libheif_version, stem)
     validate_libheif_dependency(build_info.get("dependencies"), expected_libheif_version, stem)
+
+    actual_version = runtime_imagemagick_version(runtime_report, stem)
+    if actual_version != expected_imagemagick_version:
+        fail(
+            f"{stem} runtime ImageMagick version mismatch: "
+            f"expected {expected_imagemagick_version}, got {actual_version}"
+        )
+    imagemagick_build = build_report.get("imagemagick")
+    if not isinstance(imagemagick_build, dict):
+        fail(f"{stem} build-report.json has no imagemagick provenance")
+    if imagemagick_build.get("ref") != expected_imagemagick_ref:
+        fail(
+            f"{stem} build-report.json ImageMagick ref mismatch: "
+            f"expected {expected_imagemagick_ref}, got {imagemagick_build.get('ref')}"
+        )
+    if imagemagick_build.get("sha256") != expected_source_sha256:
+        fail(f"{stem} build-report.json ImageMagick source SHA-256 mismatch")
+    build_source = build_info.get("source")
+    if not isinstance(build_source, dict):
+        fail(f"{stem} BUILDINFO.json has no source provenance")
+    if build_source.get("imagemagick_revision") != expected_imagemagick_ref:
+        fail(f"{stem} BUILDINFO.json ImageMagick revision mismatch")
+    if build_source.get("sha256") != expected_source_sha256:
+        fail(f"{stem} BUILDINFO.json ImageMagick source SHA-256 mismatch")
 
     if build_report.get("status") != "passed":
         fail(f"{stem} build-report.json status is not passed")
@@ -395,6 +433,11 @@ def validate_windows_target(
     target: dict[str, str],
     artifact_dir: Path,
     expected_libheif_version: str,
+    expected_imagemagick_version: str,
+    expected_imagemagick_ref: str,
+    expected_dependencies_ref: str,
+    expected_dependencies_release: str,
+    expected_configure_release: str,
 ) -> dict[str, object]:
     stem = target["stem"]
     candidates = sorted(
@@ -419,8 +462,35 @@ def validate_windows_target(
     validate_runtime_report(runtime_report, stem)
     validate_heif_source(heif_source, expected_libheif_version, stem)
 
+    actual_version = runtime_imagemagick_version(runtime_report, stem)
+    if actual_version != expected_imagemagick_version:
+        fail(
+            f"{stem} runtime ImageMagick version mismatch: "
+            f"expected {expected_imagemagick_version}, got {actual_version}"
+        )
+
     if phase2.get("status") != "passed":
         fail(f"{stem} phase2-report.json status is not passed")
+    if phase2.get("imagemagick_ref") != expected_imagemagick_ref:
+        fail(
+            f"{stem} phase2-report.json ImageMagick ref mismatch: "
+            f"expected {expected_imagemagick_ref}, got {phase2.get('imagemagick_ref')}"
+        )
+    if phase2.get("dependencies_ref") != expected_dependencies_ref:
+        fail(
+            f"{stem} phase2-report.json Dependencies ref mismatch: "
+            f"expected {expected_dependencies_ref}, got {phase2.get('dependencies_ref')}"
+        )
+    if phase2.get("dependencies_release") != expected_dependencies_release:
+        fail(
+            f"{stem} phase2-report.json Dependencies release mismatch: "
+            f"expected {expected_dependencies_release}, got {phase2.get('dependencies_release')}"
+        )
+    if phase2.get("configure_release") != expected_configure_release:
+        fail(
+            f"{stem} phase2-report.json Configure release mismatch: "
+            f"expected {expected_configure_release}, got {phase2.get('configure_release')}"
+        )
     libheif_info = phase2.get("libheif")
     if not isinstance(libheif_info, dict):
         fail(f"{stem} phase2-report.json has no libheif provenance object")
@@ -535,6 +605,32 @@ def main() -> int:
     run_attempt = int(run_attempt_raw) if run_attempt_raw.isdigit() else run_attempt_raw
     run_id = os.environ.get("GITHUB_RUN_ID", "local")
 
+    manifest_version = imagemagick_value("upstream.version")
+    manifest_ref = imagemagick_value("upstream.ref")
+    manifest_source_sha256 = imagemagick_value("upstream.source_sha256")
+    windows_configure_release = imagemagick_value("windows.configure_release")
+    windows_dependencies_release = imagemagick_value("windows.dependencies_release")
+    windows_dependencies_ref = imagemagick_value("windows.dependencies_ref")
+    libheif_manifest_version = dependency_value("libheif", "version")
+    x265_manifest_version = dependency_value("x265", "version")
+    expected_ref = args.imagemagick_ref or args.imagemagick_version
+    if args.imagemagick_version != manifest_version:
+        fail(
+            f"ImageMagick version mismatch: argument {args.imagemagick_version}, "
+            f"manifest {manifest_version}"
+        )
+    if expected_ref != manifest_ref:
+        fail(
+            f"ImageMagick ref mismatch: argument {expected_ref}, manifest {manifest_ref}"
+        )
+    if args.libheif_version != libheif_manifest_version:
+        fail(
+            f"libheif version mismatch: argument {args.libheif_version}, "
+            f"manifest {libheif_manifest_version}"
+        )
+    if args.x265_version != x265_manifest_version:
+        fail(f"x265 version mismatch: argument {args.x265_version}, manifest {x265_manifest_version}")
+
     artifacts: dict[str, object] = {}
     build_info_targets: dict[str, object] = {}
     formats_targets: dict[str, object] = {}
@@ -545,9 +641,25 @@ def main() -> int:
         if not artifact_dir.is_dir():
             fail(f"missing downloaded artifact directory: {artifact_dir}")
         if target["kind"] == "linux":
-            result = validate_linux_target(target, artifact_dir, args.libheif_version)
+            result = validate_linux_target(
+                target,
+                artifact_dir,
+                args.libheif_version,
+                manifest_version,
+                manifest_ref,
+                manifest_source_sha256,
+            )
         else:
-            result = validate_windows_target(target, artifact_dir, args.libheif_version)
+            result = validate_windows_target(
+                target,
+                artifact_dir,
+                args.libheif_version,
+                manifest_version,
+                manifest_ref,
+                windows_dependencies_ref,
+                windows_dependencies_release,
+                windows_configure_release,
+            )
             if result["archive_format"]:
                 windows_formats.add(str(result["archive_format"]))
 
@@ -600,8 +712,9 @@ def main() -> int:
         "schema_version": 1,
         "imagemagick": {
             "version": args.imagemagick_version,
-            "ref": args.imagemagick_ref or args.imagemagick_version,
-            "git_commit": args.imagemagick_ref or args.imagemagick_version,
+            "ref": manifest_ref,
+            "git_commit": manifest_ref,
+            "source_sha256": manifest_source_sha256,
         },
         "libheif": {"version": args.libheif_version},
         "x265": {"version": args.x265_version},

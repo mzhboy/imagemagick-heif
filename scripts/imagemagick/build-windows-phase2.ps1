@@ -1,6 +1,6 @@
 param(
-    [string]$ImageMagickRef = '7.1.2-39',
-    [string]$DependenciesRef = '205a79e049c26d43b63a201a6db5a50ae1ef71cc',
+    [string]$ImageMagickRef = '',
+    [string]$DependenciesRef = '',
     [ValidateSet('x64', 'ARM64')][string]$Architecture = 'x64',
     [ValidateSet('Q8', 'Q16', 'Q16-HDRI')][string]$Quantum = 'Q16',
     [ValidateSet('7z', 'zip')][string]$ArchiveFormat = '7z',
@@ -263,6 +263,24 @@ function Get-DependencyManifest {
     return (($jsonLines -join "`n") | ConvertFrom-Json)
 }
 
+function Get-ImageMagickManifestValue {
+    param([Parameter(Mandatory = $true)][string]$Field)
+
+    $python = Get-PythonInvocation
+    $arguments = @()
+    if ($python.Prefix.Count -gt 0) { $arguments += $python.Prefix }
+    $arguments += @(
+        (Join-Path $repositoryRoot 'scripts\common\imagemagick-manifest.py'),
+        (Join-Path $repositoryRoot 'manifests\imagemagick.yml'),
+        $Field
+    )
+    $value = ((& $python.Command @arguments) -join '').Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($value)) {
+        throw "Could not read $Field from manifests\imagemagick.yml"
+    }
+    return $value
+}
+
 function Find-LibheifSourceDirectory {
     $candidates = @(
         Get-ChildItem -Path $workspace -Directory -Recurse -Filter 'heif' -ErrorAction SilentlyContinue |
@@ -460,6 +478,14 @@ $pythonPrefix = @()
 if ($python.Prefix.Count -gt 0) { $pythonPrefix = @($python.Prefix) }
 $pythonVersionArguments = @($pythonPrefix + @('-c', 'import platform; print(platform.python_version())'))
 $pythonVersion = ((& $python.Command @pythonVersionArguments) -join '').Trim()
+if ([string]::IsNullOrWhiteSpace($ImageMagickRef)) {
+    $ImageMagickRef = Get-ImageMagickManifestValue 'upstream.ref'
+}
+if ([string]::IsNullOrWhiteSpace($DependenciesRef)) {
+    $DependenciesRef = Get-ImageMagickManifestValue 'windows.dependencies_ref'
+}
+$dependenciesRelease = Get-ImageMagickManifestValue 'windows.dependencies_release'
+$configureRelease = Get-ImageMagickManifestValue 'windows.configure_release'
 $dependencyManifest = Get-DependencyManifest
 
 Invoke-Native 'git' @('clone', '--depth', '1', '--branch', $ImageMagickRef, 'https://github.com/ImageMagick/ImageMagick.git', $imageMagickDirectory)
@@ -735,7 +761,9 @@ $report = [ordered]@{
     target = "windows-$assetArchitecture-$Quantum"
     status = 'passed'
     imagemagick_ref = $ImageMagickRef
+    dependencies_release = $dependenciesRelease
     dependencies_ref = $DependenciesRef
+    configure_release = $configureRelease
     architecture = $Architecture
     quantum = $Quantum
     host_architecture = $vsHostArchitecture
