@@ -1,6 +1,6 @@
 # ImageMagick Static
 
-Build automation for portable ImageMagick 7.1.2-39 distributions with statically linked third-party dependencies.
+Build automation for portable ImageMagick 7.x distributions with statically linked third-party dependencies.
 
 The repository follows [PROJECT_SPEC.md](PROJECT_SPEC.md). Linux deliverables are single-file musl executables. Windows deliverables are portable archives that work after extraction without an installer, registry entries, external modules, or third-party DLLs. Linux and Windows builds cover x86_64 and ARM64 with Q8, Q16, and Q16-HDRI quantum configurations.
 
@@ -60,14 +60,15 @@ cd imagemagick-windows-x86_64-static-Q16
 - Linux x86_64 and ARM64 musl Q8, Q16, and Q16-HDRI builds are implemented and run natively in the `Build Linux musl` CI matrix.
 - Windows x86_64 and ARM64 Q8, Q16, and Q16-HDRI builds are implemented in the `Build Windows` CI matrix. Each job creates a fixed-name portable package and tests it after extraction in an isolated directory.
 - Linux executables statically link zlib, zstd, libjpeg-turbo, libpng, libtiff, libwebp, lcms2, Brotli, Highway, libde265, x265, libaom, libjxl, libheif, LibRaw, and OpenJPEG.
-- Windows builds follow ImageMagick's maintained Windows dependency build with optional libraries linked in statically, plus a separately pinned and verified x265 4.4 library integrated into libheif. Built-in delegates include HEIC/HEIF, JPEG XL, JPEG 2000, Little CMS, and LibRaw.
+- Windows builds follow ImageMagick's maintained Windows dependency build with optional libraries linked in statically, plus a separately pinned and verified x265 library integrated into libheif. Built-in delegates include HEIC/HEIF, JPEG XL, JPEG 2000, Little CMS, and LibRaw.
 - Verified image formats are PNG, JPEG, TIFF, WebP, AVIF, HEIC, HEIF, GIF, JPEG XL, JP2, J2K, and BMP. Tests generate source images with ImageMagick itself and also exercise alpha, high-bit-depth, and multi-frame animation round trips on supported formats.
 - Genuine CC0 Canon DNG and Panasonic RW2 fixtures exercise read-only RAW decoding through statically linked LibRaw. RAW writing is not claimed.
 - ICC tests cover RGB/CMYK transformations on Linux and Little CMS delegate/profile checks on Windows. Explicit external ICC profile paths are supported without a bundled profile directory; no CMYK profile is bundled by default.
 - SVG, font/FreeType, PDF/PostScript, and other external-resource or document formats are not release-gate capabilities. Linux builds disable those external delegates.
 - Build reports include dependency provenance, `BUILDINFO.json`, `FORMATS.json`, `RAW.json`, debug-info results, and SHA-256 checksums. Windows reports also record the package member list and archive format.
-- Release tags include the ImageMagick and libheif versions. Linux reads libheif from `manifests/dependencies.yml`; Windows validates the actual `ImageMagick/heif` checkout through `.ImageMagick/Config.txt` and `CMakeLists.txt`, and the release fails if the two platform versions differ. x265 remains recorded as dependency provenance in the manifest, SBOM, and build reports.
-- The manual `Release` workflow builds the full 12-target matrix, validates the uploaded artifacts, assembles fixed-name assets plus `manifest.json`, `BUILDINFO.json`, `FORMATS.json`, `SBOM.spdx.json`, and `SHA256SUMS`, and can publish a dry-run artifact or a GitHub Release. The `Test artifacts` workflow re-tests actual uploaded build artifacts on matching runners.
+- Release tags include the ImageMagick and libheif versions. Linux and Windows use the same ImageMagick-configured dependency source commits and libheif version; Windows validates the actual `ImageMagick/heif` checkout through `.ImageMagick/Config.txt` and `CMakeLists.txt`, and the release fails if the two platform versions differ. x265 remains independently pinned and is recorded as dependency provenance in the manifest, SBOM, and build reports.
+- The scheduled `Check upstream` workflow tracks stable ImageMagick 7.x releases, resolves the dependency source commits pinned by the upstream ImageMagick configuration, updates the manifests, commits to `main`, and dispatches the full `Release` workflow with `publish=true` for a stable release. It exits without building when no newer 7.x release exists.
+- The `Release` workflow builds the full 12-target matrix, validates the uploaded artifacts, assembles fixed-name assets plus `manifest.json`, `BUILDINFO.json`, `FORMATS.json`, `SBOM.spdx.json`, and `SHA256SUMS`, and publishes the GitHub Release by default; `publish=false` is available for an explicit dry run. The `Test artifacts` workflow re-tests actual uploaded build artifacts on matching runners.
 
 No release artifact is advertised as complete until it has passed the verification scripts against the actual uploaded artifact.
 

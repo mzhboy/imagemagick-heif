@@ -18,7 +18,7 @@ External command delegates are not required by the verified feature set. On Linu
 
 ## Vulnerability reporting
 
-Report vulnerabilities in the build automation, packaging, or release workflow through this repository's GitHub Security Advisory page rather than a public issue. Report vulnerabilities in ImageMagick itself or in pinned third-party libraries to the corresponding upstream project; include the ImageMagick version (`7.1.2-39`) and the affected platform/quantum artifact when relevant.
+Report vulnerabilities in the build automation, packaging, or release workflow through this repository's GitHub Security Advisory page rather than a public issue. Report vulnerabilities in ImageMagick itself or in pinned third-party libraries to the corresponding upstream project; include the ImageMagick version reported by `magick -version` and the affected platform/quantum artifact when relevant.
 
 Please include a minimal reproduction, the affected artifact name, and whether the issue occurs with a trusted local file or untrusted input. Do not include secrets or private user images in a report.
 
@@ -31,7 +31,7 @@ When an upstream ImageMagick or dependency security fix is published:
 3. Re-run static-link, no-debug, isolated execution, format, ICC, and RAW verification.
 4. Publish a new release tag and updated fixed-name assets once all 12 targets pass.
 
-The project does not promise automatic updates. Dependency update workflows must preserve pinned sources and checksums, and an update is not considered releasable until the full build and verification matrix passes.
+The scheduled `Check upstream` workflow automatically detects non-draft, non-prerelease ImageMagick 7.x releases, synchronizes dependency source commits from ImageMagick's upstream configuration, updates the manifests, commits to `main`, and dispatches a full 12-target stable release with `publish=true`. Dependency sources and checksums remain pinned, x265 remains independently pinned, and no prebuilt dependency binary is consumed. An update is published only after the full build and verification matrix passes.
 
 ## Release verification
 

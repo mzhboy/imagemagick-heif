@@ -1240,6 +1240,15 @@ Do not blindly copy its complete dependency build system.
 
 Adapt its dependency versions and build configuration to this repository's requirements.
 
+The ImageMagick source tag is the authority for dependency updates:
+
+- Read `.github/build/shared/download-dependencies.sh` in the ImageMagick tag to find the pinned `ImageMagick/Dependencies` release tag. Use `.github/build/windows/download-dependencies.sh` as a fallback when the upstream layout uses it.
+- Read `.github/build/windows/download-configure.sh` to find the pinned `ImageMagick/Configure` release tag.
+- Resolve the Dependencies release tag to its commit, read `clone-dependencies.sh`, and use the dependency source commits pinned there.
+- Read `.ImageMagick/Config.txt` from each dependency commit for the version and metadata, and cross-check libheif against `CMakeLists.txt`.
+
+Both Linux and Windows builds must use the same resolved dependency source commits. Do not consume prebuilt dependency artifacts. Dependencies that ImageMagick does not pin, such as x265, remain independently pinned in `manifests/dependencies.yml`.
+
 ## 7.4 Upstream Maintenance Rules
 
 For each ImageMagick upgrade:
@@ -1573,11 +1582,17 @@ Use separate GitHub Actions workflows.
 
 Responsibilities:
 
-- Check the latest stable ImageMagick release.
-- Check pinned dependency updates.
-- Detect upstream release changes.
-- Generate update reports.
-- Optionally create update pull requests.
+- Check the latest stable ImageMagick release in the 7.x series, ignoring drafts, prereleases, and non-7.x tags.
+- Exit without starting a build when the manifest already tracks that version or a newer 7.x version.
+- Resolve the dependency configuration from the selected ImageMagick tag:
+  - Read the pinned ImageMagick/Dependencies release from the upstream download-dependencies script.
+  - Read the pinned ImageMagick/Configure release from the upstream download-configure script.
+  - Resolve the Dependencies release to a commit and parse `clone-dependencies.sh`.
+  - Read `.ImageMagick/Config.txt` for each pinned dependency version and cross-check libheif against `CMakeLists.txt`.
+- Keep x265 independently pinned because ImageMagick/Dependencies does not pin it.
+- Update the ImageMagick and dependency manifests with the resolved versions, source commits, source URLs, checksums, and Windows dependency revision.
+- Validate the updated repository, commit the manifest updates to `main`, and dispatch `release.yml` with `release_type=stable` and `publish=true`.
+- Generate an update report or job summary. Fail without publishing if upstream resolution, checksum calculation, or manifest validation fails.
 
 Trigger:
 
@@ -1680,13 +1695,17 @@ The default workflow must be capable of rebuilding the same upstream ImageMagick
 
 A previous successful build must never prevent a new CI build.
 
+The scheduled upstream check must not start a new build when no newer upstream 7.x release exists. Explicit manual builds and releases, however, must rebuild the requested versions even when those versions have been built before.
+
+The release workflow must reject an ImageMagick ref or source SHA-256 that differs from the pinned manifest, because its dependencies and release tag are derived from that manifest. Unpinned development overrides are supported only by the direct build workflows.
+
 ## 11.3 CI Build Identity
 
 Every CI execution must have an independent build identity.
 
 Do not use only the ImageMagick version as a cache key or release identifier.
 
-Do not skip builds because the upstream tag has not changed.
+Do not skip an explicitly requested build because the upstream tag has not changed. Only the scheduled upstream detector may skip work when no newer upstream 7.x release exists.
 
 Do not overwrite existing release assets.
 
@@ -2423,6 +2442,7 @@ Required release gates:
 - Required format tests pass.
 - ICC tests pass.
 - At least one representative genuine RAW fixture decodes through the statically linked LibRaw path; untested camera/model coverage is recorded as best-effort.
+- Linux and Windows use the same ImageMagick-configured dependency source commits and libheif version; x265 remains independently pinned.
 - SHA256 files generated.
 - SBOM generated.
 - BUILDINFO generated.
@@ -2845,7 +2865,7 @@ The following instructions are mandatory.
 14. Do not claim ICC support merely because Little CMS compiled.
 15. Do not claim Linux single-file portability or Windows portable-package operation without isolated execution tests.
 16. Do not publish a release if a required build target failed.
-17. Do not skip a build because the upstream version has not changed.
+17. Do not skip an explicitly requested build because the upstream version has not changed; only the scheduled upstream detector may exit without building when no newer 7.x release exists.
 18. Keep release asset filename stems fixed and the Windows archive format stable within a release.
 19. Include `static` in every Linux executable filename and Windows package filename stem.
 20. Preserve all release provenance.

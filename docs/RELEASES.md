@@ -14,6 +14,18 @@ The Linux libheif version comes from `manifests/dependencies.yml`. For Windows, 
 
 x265 remains recorded as dependency provenance in build reports, `manifest.json`, and the SBOM, but it is not part of the release tag.
 
+## Automated upstream tracking
+
+The scheduled `Check upstream` workflow tracks non-draft, non-prerelease ImageMagick 7.x releases. When a newer tag is found, it resolves the dependency configuration from that ImageMagick tag:
+
+- Read the pinned `ImageMagick/Dependencies` release tag from the ImageMagick source scripts and resolve it to a commit.
+- Read the pinned `ImageMagick/Configure` release tag from the ImageMagick source scripts.
+- Parse `clone-dependencies.sh` at the resolved Dependencies commit and read each dependency's `.ImageMagick/Config.txt` for its version.
+- Update `manifests/imagemagick.yml` and `manifests/dependencies.yml` with the exact upstream dependency commits, source URLs, versions, SHA-256 checksums, and Windows dependency/Configure provenance.
+- Keep x265 independently pinned because ImageMagick/Dependencies does not pin it.
+
+After validation passes, the workflow commits the manifest updates to `main` and dispatches `release.yml` with `release_type=stable` and `publish=true`. If no newer 7.x release exists, it exits without starting a full build. Upstream resolution, checksum, or validation failures do not publish a release.
+
 ## Fixed asset names
 
 Binary asset filenames contain `static` and do not include versions, run numbers, commit hashes, or timestamps. Those values belong in the tag and metadata.
@@ -85,6 +97,7 @@ A release may be published only after all 12 target artifacts pass:
 - Single-file execution for all six Linux executables and extracted-package execution for all six Windows archives.
 - Generated-image format tests and advanced alpha/high-bit-depth/animation checks.
 - Linux and Windows libheif versions match the release tag and the pinned manifest.
+- Linux and Windows use the same ImageMagick-configured dependency source commits and libheif version; x265 remains independently pinned.
 - ICC checks and representative genuine RAW decoding through static LibRaw.
 - No third-party DLL dependencies for any packaged Windows executable.
 - SHA-256 checksums, `manifest.json`, and metadata assets.
@@ -96,11 +109,13 @@ License inventory, notices, and SPDX SBOM metadata are best-effort and do not bl
 Dispatch `.github/workflows/release.yml` with:
 
 - `release_type`: `prerelease` or `stable`.
-- `publish`: `false` for a validated dry run that uploads the assembled release directory as a workflow artifact, or `true` to publish the GitHub Release.
-- `imagemagick_ref`: the ImageMagick upstream tag or commit to build.
-- `imagemagick_source_sha256`: optional pin when `imagemagick_ref` differs from `manifests/imagemagick.yml`.
+- `publish`: `true` by default to publish the GitHub Release, or `false` only for an explicit validated dry run that uploads the assembled release directory as a workflow artifact.
+- `imagemagick_ref`: the ImageMagick upstream tag or commit to build; it must match the pinned `manifests/imagemagick.yml` ref. Unpinned development overrides belong in the direct build workflows.
+- `imagemagick_source_sha256`: optional source checksum confirmation; if supplied, it must match `manifests/imagemagick.yml`.
 
 The workflow calls the Linux and Windows build workflows in the same run, downloads the resulting 12 build artifacts, and runs `scripts/release/prepare-release.py`. That script validates checksums, per-target build/format/RAW/ICC reports, Windows package members, and the common Windows archive format before assembling `release-assets/`. It generates `manifest.json`, `BUILDINFO.json`, `FORMATS.json`, `SBOM.spdx.json`, and `SHA256SUMS`, then optionally publishes the fixed-name assets with `scripts/release/publish.sh`.
+
+The automated upstream workflow always dispatches this release workflow with `publish=true`. Manual dispatch remains available for explicit rebuilds or dry runs; an explicit build is never skipped merely because the same upstream versions were built before.
 
 The separate `Test artifacts` workflow downloads the actual uploaded build artifacts from a completed Linux or Windows build run and re-tests them on matching target runners, including static-link/single-file checks for Linux and extracted-package format/RAW checks for Windows.
 
